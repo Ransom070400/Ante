@@ -121,25 +121,6 @@ refuses everything afterwards with `required minimum is 1.003071 0G` — the res
 the fee that first request just incurred. Give each provider at least 1 0G of headroom
 on top of its reserve.
 
-## Remembering people
-
-Ante can recognise people by face and remember facts about them, using
-[cheta](https://github.com/Ransom070400/cheta). Everything stays on the device: only
-encrypted face signatures and memory text are stored, never photos, and nothing is
-enrolled without the person agreeing out loud.
-
-cheta is installed with Ante. Download its models once:
-
-```bash
-python -m cheta.models
-```
-
-The tools are `who_is_here`, `enroll_person`, `remember_about_person` and
-`forget_person`, enabled in every bundled profile; add them to a custom profile's
-`default_tools` to use them there. Data lives in `people/` next to the app's
-memory file. Recognition is by face only, because the conversation loop owns the
-microphone, and it needs the camera (`--no-camera` disables it).
-
 ## Running
 
 Start the 0G backend first, then the app:
@@ -173,7 +154,6 @@ set off by a television in the background. Reading one REST value cannot.
 | `HF_REALTIME_CONNECTION_MODE` | Must be `local` so the app uses this backend |
 | `HF_REALTIME_WS_URL` | Where `ante-0g-server` is listening |
 | `REACHY_MINI_CUSTOM_PROFILE` | Ante's personality, from `profiles/` |
-| `ANTE_GREET_PEOPLE` | `true` makes Ante greet enrolled people by name when they walk up, mentioning something it remembers. Keeps face recognition running, so it is off by default |
 | `ANTE_PIPER_VOICE` | Piper `.onnx` voice file. Without it, the server falls back to macOS `say` for laptop development |
 
 ## Known characteristics
