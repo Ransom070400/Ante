@@ -147,7 +147,7 @@ microphone, and it needs the camera (`--no-camera` disables it).
 ## Waking it by rubbing its head
 
 On the Wireless robot, choose Ante as the startup app so that pushing an antenna wakes the robot
-and starts it. To also wake it with a firm rub on the head, install the small watcher service:
+and starts it. To also wake it with a rub on the head, install the small watcher service:
 
 ```bash
 ssh pollen@reachy-mini.local mkdir -p head-rub-wake

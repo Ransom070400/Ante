@@ -17,7 +17,7 @@ _spec.loader.exec_module(head_rub_wake)
 
 def _rubs(yaws: list[float], asleep: bool = True) -> int:
     detector = head_rub_wake.HeadRubDetector()
-    return sum(detector.update(i / 10, [yaw, 0.5], asleep) for i, yaw in enumerate(yaws))
+    return sum(detector.update(i / 10, [yaw, 0.5], None, asleep) for i, yaw in enumerate(yaws))
 
 
 @pytest.mark.parametrize(
@@ -32,3 +32,18 @@ def test_only_a_clear_turn_of_a_sleeping_head_is_a_rub(turn_rad: float, asleep: 
 def test_head_sinking_as_it_falls_asleep_is_not_a_rub() -> None:
     """Movement before the head has come to rest is ignored."""
     assert _rubs([i * 0.01 for i in range(20)] + [0.2] * 60) == 0
+
+
+@pytest.mark.parametrize(
+    ("shake_rad_s", "shaking_s", "rubs"),
+    [(0.06, 3.0, 1), (0.3, 0.3, 0), (0.01, 3.0, 0)],
+)
+def test_a_gentle_rub_is_a_shake_that_keeps_going(shake_rad_s: float, shaking_s: float, rubs: int) -> None:
+    """A lasting shake counts without the head turning; a single knock and sensor noise do not."""
+    detector = head_rub_wake.HeadRubDetector()
+    found = 0
+    for i in range(250):
+        now = i / 25
+        speed = shake_rad_s * (-1) ** i if 5.0 <= now < 5.0 + shaking_s else 0.0
+        found += detector.update(now, [0.0, 0.5], [speed, 0.0, 0.0], True)
+    assert found == rubs
