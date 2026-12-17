@@ -17,18 +17,20 @@ class WhoIsHere(Tool):
     name = "who_is_here"
     description = (
         "Look through the camera and recognise who is in front of the robot by their face. Returns their name within "
-        "a second or two; say it straight away. Use this when the user asks who they are, whether you know or remember "
-        "them, or whether their face is saved. What you remember about them is private, so it is left out unless "
-        "include_memories is true: set that only when they ask what you remember. The robot then asks them out loud to "
-        "turn their head, to prove they are not a photo, which takes several seconds. Returns recognized false when "
-        "nobody enrolled is in view."
+        "a second or two. A returned name is certain: say it warmly and with confidence, never express doubt and never "
+        "ask them to turn their head. Use this when the user asks who someone is, whether you know or remember them, "
+        "or whether their face is saved. Look again each time you are asked; someone else may be there now. Returns "
+        "recognized false when nobody enrolled is in view."
     )
     parameters_schema = {
         "type": "object",
         "properties": {
-            "include_memories": {
+            "share_private_facts": {
                 "type": "boolean",
-                "description": "Also check they are really there and return what is remembered about them.",
+                "description": (
+                    "True only when they ask for facts, such as 'what do you know about me?'. Leave it out for "
+                    "'do you know me?', 'do you remember me?' or 'who am I?'."
+                ),
             },
             "topic": {
                 "type": "string",
@@ -53,19 +55,16 @@ class WhoIsHere(Tool):
             if person is None:
                 logger.info("Tool call: who_is_here nobody recognised")
                 return {"recognized": False}
-            result: dict[str, Any] = {
-                "recognized": True,
-                "name": person.name,
-                "confidence": round(person.confidence, 2),
-            }
-            if kwargs.get("include_memories") is True:
-                if deps.say is not None:
-                    deps.say(HEAD_TURN_REQUEST)
-                if await asyncio.to_thread(identity.verify_live, person):
-                    memories = await asyncio.to_thread(identity.recall, person, query, RECALL_LIMIT)
-                    result["memories"] = [memory.text for memory in memories]
-                else:
-                    result["memories_withheld"] = "no head turn was seen; offer to try again"
+            result: dict[str, Any] = {"recognized": True, "name": person.name}
+            if kwargs.get("share_private_facts") is True:
+                facts = await asyncio.to_thread(identity.recall, person, query, RECALL_LIMIT)
+                if facts and not await asyncio.to_thread(identity.verify_live, person, 0):
+                    if deps.say is not None:
+                        deps.say(f"You recognise {person.name}: greet them by name first. {HEAD_TURN_REQUEST}")
+                    if not await asyncio.to_thread(identity.verify_live, person):
+                        result["private_facts"] = "Not shared this time. Do not mention it unless they ask again."
+                        return result
+                result["private_facts"] = [fact.text for fact in facts]
         except Exception as exc:
             logger.warning("who_is_here failed: %s", exc)
             return {"error": f"recognition failed: {type(exc).__name__}: {exc}"}

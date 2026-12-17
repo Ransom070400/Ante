@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ante.people import HEAD_TURN_REQUEST
 from ante.tools.core_tools import ToolDependencies
 from ante.tools.who_is_here import WhoIsHere
 from ante.tools.enroll_person import EnrollPerson
@@ -40,35 +39,47 @@ async def test_tools_degrade_without_cheta(tool: Any, kwargs: dict[str, Any]) ->
 
 
 @pytest.mark.asyncio
-async def test_who_is_here_names_the_person_at_once_without_memories() -> None:
-    """Recognition alone does not prove the person is live, so nothing private is returned."""
+async def test_who_is_here_names_the_person_at_once() -> None:
+    """Only the name comes back: a confidence number makes the model voice doubt."""
     identity = MagicMock()
     identity.who_is_here.return_value = ALICE
 
     result = await WhoIsHere()(_deps(identity))
 
-    assert result == {"recognized": True, "name": "Alice", "confidence": 0.84}
+    assert result == {"recognized": True, "name": "Alice"}
     identity.verify_live.assert_not_called()
     identity.recall.assert_not_called()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("turned_head", [True, False])
-async def test_who_is_here_shares_memories_only_after_a_spoken_head_turn_request(turned_head: bool) -> None:
-    """The robot asks out loud for the head turn, and withholds memories when it does not happen."""
+@pytest.mark.parametrize(
+    ("facts", "already_live", "turns_head", "asked", "shared"),
+    [
+        ([], False, False, False, []),
+        (["Likes tea"], True, False, False, ["Likes tea"]),
+        (["Likes tea"], False, True, True, ["Likes tea"]),
+        (["Likes tea"], False, False, True, None),
+    ],
+)
+async def test_who_is_here_asks_for_a_head_turn_only_to_protect_facts(
+    facts: list[str], already_live: bool, turns_head: bool, asked: bool, shared: list[str] | None
+) -> None:
+    """Nothing to protect, or a head turn already seen, means no request; a missed one shares nothing."""
     identity = MagicMock()
     identity.who_is_here.return_value = ALICE
-    identity.verify_live.return_value = turned_head
-    identity.recall.return_value = [MagicMock(text="Is learning the cello")]
+    identity.recall.return_value = [SimpleNamespace(text=fact) for fact in facts]
+    identity.verify_live.side_effect = lambda person, timeout_s=15.0: already_live if timeout_s == 0 else turns_head
     deps = _deps(identity)
     deps.say = MagicMock(return_value=True)
 
-    result = await WhoIsHere()(deps, topic="music", include_memories=True)
+    result = await WhoIsHere()(deps, share_private_facts=True)
 
-    deps.say.assert_called_once_with(HEAD_TURN_REQUEST)
     assert result["name"] == "Alice"
-    assert result.get("memories") == (["Is learning the cello"] if turned_head else None)
-    assert ("memories_withheld" in result) is not turned_head
+    assert deps.say.called is asked
+    if shared is None:
+        assert "Likes tea" not in str(result)
+    else:
+        assert result["private_facts"] == shared
 
 
 @pytest.mark.asyncio

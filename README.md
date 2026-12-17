@@ -129,7 +129,7 @@ encrypted face signatures and memory text are stored, never photos, and nothing 
 enrolled without the person agreeing out loud.
 
 Ante says a recognised person's name at once, so a photo of them can trigger it too. Before
-sharing what it remembers about them, it asks them to turn their head. The name, and those
+sharing facts it has saved about them, it asks them once to turn their head. The name, and those
 facts once shared, are sent to whichever language model is configured so it can talk about them.
 
 cheta is installed with Ante. Download its two face models once (39 MB):
