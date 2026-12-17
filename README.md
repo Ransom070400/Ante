@@ -124,14 +124,15 @@ on top of its reserve.
 ## Remembering people
 
 Ante can recognise people by face and remember facts about them, using
-[cheta](https://github.com/Ransom070400/cheta). Everything stays on the device: only
+[cheta](https://github.com/Ransom070400/cheta). Faces are recognised on the device: only
 encrypted face signatures and memory text are stored, never photos, and nothing is
-enrolled without the person agreeing out loud.
+enrolled without the person agreeing out loud. When Ante recognises someone, their name
+and remembered facts are sent to the language model on 0G so it can talk about them.
 
-cheta is installed with Ante. Download its models once:
+cheta is installed with Ante. Download its two face models once (39 MB):
 
 ```bash
-python -m cheta.models
+python -m cheta.models face
 ```
 
 The tools are `who_is_here`, `enroll_person`, `remember_about_person` and
