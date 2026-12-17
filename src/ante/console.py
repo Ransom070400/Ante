@@ -228,8 +228,12 @@ class LocalStream:
         Returns False without speaking when there is no session or there was activity in the last
         ``QUIET_BEFORE_SAY_S`` seconds.
         """
+        return self.seconds_since_activity() >= QUIET_BEFORE_SAY_S and self.say_now(text)
+
+    def say_now(self, text: str) -> bool:
+        """Have the model voice ``text`` from any thread; False without speaking when there is no session."""
         loop = self._asyncio_loop
-        if loop is None or not self.handler._is_connected() or self.seconds_since_activity() < QUIET_BEFORE_SAY_S:
+        if loop is None or not self.handler._is_connected():
             return False
 
         def log_failure(future: Future[None]) -> None:

@@ -13,10 +13,12 @@ class EnrollPerson(Tool):
 
     name = "enroll_person"
     description = (
-        "Learn the face of the person in front of the robot so you can recognise them and remember things about "
-        "them later. ONLY call this after the person has clearly agreed out loud to being remembered; set consent "
-        "to true only then. Before calling, tell them to look at the camera and slowly turn their head side to "
-        "side. It takes several seconds. Only a numeric face signature is stored, never a photo."
+        "Scan and save the face of the person in front of the robot so you can recognise them later. ONLY call this "
+        "after the person has clearly agreed out loud to being remembered (asking you to remember their face counts); "
+        "set consent to true only then. If you do not know their name, ask for it first; once you do, call this at "
+        "once. Nothing is scanned until you call it, and the robot itself asks them to turn their head. It takes "
+        "about ten seconds. Never say a face is being scanned or is saved unless this tool has returned enrolled or "
+        "already_enrolled. Only a numeric face signature is stored, never a photo."
     )
     parameters_schema = {
         "type": "object",
@@ -45,6 +47,12 @@ class EnrollPerson(Tool):
 
         identity = deps.identity
         try:
+            namesakes = {known.id for known in identity.store.find_by_name(name.strip())}
+            if namesakes:
+                visible = await asyncio.to_thread(identity.who_is_here)
+                if visible is not None and visible.id in namesakes:
+                    return {"already_enrolled": visible.name}
+                return {"error": f'another face is already saved as "{name.strip()}"; ask for a different name to use'}
             person = await asyncio.to_thread(lambda: identity.enroll(name, consent=True, voice=False))
         except Exception as exc:
             logger.warning("enroll_person failed: %s", exc)

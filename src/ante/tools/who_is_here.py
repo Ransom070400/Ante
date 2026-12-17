@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Any
 
+from ante.people import HEAD_TURN_REQUEST
 from ante.tools.core_tools import Tool, ToolDependencies
 
 
@@ -15,15 +16,20 @@ class WhoIsHere(Tool):
 
     name = "who_is_here"
     description = (
-        "Look through the camera and recognise who is in front of the robot by their face, then return their name "
-        "and the facts remembered about them. Use this when the user asks who they are or whether you know them, "
-        "or when someone new arrives and you want to greet them by name. It can take several seconds and the person "
-        "may need to turn their head slowly so the robot can tell they are not a photo. Returns no name when the "
-        "person is not enrolled."
+        "Look through the camera and recognise who is in front of the robot by their face. Returns their name within "
+        "a second or two; say it straight away. Use this when the user asks who they are, whether you know or remember "
+        "them, or whether their face is saved. What you remember about them is private, so it is left out unless "
+        "include_memories is true: set that only when they ask what you remember. The robot then asks them out loud to "
+        "turn their head, to prove they are not a photo, which takes several seconds. Returns recognized false when "
+        "nobody enrolled is in view."
     )
     parameters_schema = {
         "type": "object",
         "properties": {
+            "include_memories": {
+                "type": "boolean",
+                "description": "Also check they are really there and return what is remembered about them.",
+            },
             "topic": {
                 "type": "string",
                 "description": "What to recall about them, such as hobbies, family, or work. Defaults to anything.",
@@ -47,15 +53,22 @@ class WhoIsHere(Tool):
             if person is None:
                 logger.info("Tool call: who_is_here nobody recognised")
                 return {"recognized": False}
-            memories = await asyncio.to_thread(identity.recall, person, query, RECALL_LIMIT)
+            result: dict[str, Any] = {
+                "recognized": True,
+                "name": person.name,
+                "confidence": round(person.confidence, 2),
+            }
+            if kwargs.get("include_memories") is True:
+                if deps.say is not None:
+                    deps.say(HEAD_TURN_REQUEST)
+                if await asyncio.to_thread(identity.verify_live, person):
+                    memories = await asyncio.to_thread(identity.recall, person, query, RECALL_LIMIT)
+                    result["memories"] = [memory.text for memory in memories]
+                else:
+                    result["memories_withheld"] = "no head turn was seen; offer to try again"
         except Exception as exc:
             logger.warning("who_is_here failed: %s", exc)
             return {"error": f"recognition failed: {type(exc).__name__}: {exc}"}
 
         logger.info("Tool call: who_is_here recognised=%s", person.name)
-        return {
-            "recognized": True,
-            "name": person.name,
-            "confidence": round(person.confidence, 2),
-            "memories": [memory.text for memory in memories],
-        }
+        return result

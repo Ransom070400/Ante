@@ -47,6 +47,7 @@ class ToolDependencies:
     motion_duration_s: float = 1.0
     go_to_sleep: Callable[[], dict[str, Any]] | None = None
     identity: Identity | None = None
+    say: Callable[[str], bool] | None = None
 
 
 class ToolSpec(TypedDict):

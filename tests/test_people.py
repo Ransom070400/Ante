@@ -6,9 +6,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from cheta.storage import Store
+from cheta.liveness import CHALLENGE
 from cryptography.fernet import Fernet
 
-from ante.people import PersonGreeter, KeywordEmbedder, find_person
+from ante.people import HEAD_TURN_REQUEST, PersonGreeter, KeywordEmbedder, find_person, create_identity
 
 
 def _identity_with(*people: SimpleNamespace) -> MagicMock:
@@ -30,50 +31,55 @@ def test_find_person_rejects_missing_or_ambiguous_names(matches: tuple[SimpleNam
         find_person(_identity_with(*matches), "Sam")
 
 
-def _greeter(say_result: bool = True, now: list[float] | None = None) -> tuple[PersonGreeter, MagicMock, MagicMock]:
+def _greeter(now: list[float]) -> tuple[PersonGreeter, MagicMock, MagicMock]:
     identity = MagicMock()
-    identity.recall.return_value = [SimpleNamespace(text="Is learning the cello")]
-    say = MagicMock(return_value=say_result)
-    clock = now if now is not None else [0.0]
-    return PersonGreeter(identity, say, cooldown_s=60.0, clock=lambda: clock[0]), identity, say
+    say = MagicMock(return_value=True)
+    return PersonGreeter(identity, say, absence_s=30.0, clock=lambda: now[0]), identity, say
 
 
-def test_greeter_greets_by_name_with_a_remembered_fact() -> None:
-    """An arrival is greeted by name and the most relevant memory is offered."""
-    greeter, identity, say = _greeter()
+def test_greeter_greets_by_name_without_sharing_memories() -> None:
+    """A photo can trigger an arrival, so the greeting holds the name and nothing remembered."""
+    greeter, identity, say = _greeter([0.0])
 
     greeter.on_arrived(SimpleNamespace(id="p1", name="Alice"))
 
     identity.on_person_arrived.assert_called_once_with(greeter.on_arrived)
-    spoken = say.call_args.args[0]
-    assert "Alice" in spoken and "Is learning the cello" in spoken
+    identity.on_person_left.assert_called_once_with(greeter.on_left)
+    assert "Alice" in say.call_args.args[0]
+    identity.recall.assert_not_called()
 
 
-def test_greeter_waits_out_the_cooldown() -> None:
-    """The same person is not greeted again until the cooldown has passed."""
+def test_greeter_greets_again_only_after_a_real_absence() -> None:
+    """Looking away briefly is not a new arrival; coming back later is."""
     now = [0.0]
-    greeter, _, say = _greeter(now=now)
+    greeter, _, say = _greeter(now)
     alice = SimpleNamespace(id="p1", name="Alice")
-
     greeter.on_arrived(alice)
-    now[0] = 30.0
+
+    greeter.on_left(alice)
+    now[0] = 10.0
     greeter.on_arrived(alice)
     assert say.call_count == 1
 
-    now[0] = 61.0
+    greeter.on_left(alice)
+    now[0] = 45.0
     greeter.on_arrived(alice)
     assert say.call_count == 2
 
 
-def test_greeter_retries_when_the_robot_could_not_speak() -> None:
-    """A greeting the robot was too busy to say does not start the cooldown."""
-    greeter, _, say = _greeter(say_result=False)
-    alice = SimpleNamespace(id="p1", name="Alice")
+def test_enrolment_asks_for_the_head_turn_out_loud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The head-turn prompt is spoken, not only logged; progress messages stay in the log."""
+    identity_class = MagicMock()
+    monkeypatch.setattr("ante.people.Identity", identity_class)
+    say = MagicMock(return_value=True)
 
-    greeter.on_arrived(alice)
-    greeter.on_arrived(alice)
+    create_identity(MagicMock(), tmp_path, say)
+    on_prompt = identity_class.call_args.kwargs["on_prompt"]
+    on_prompt("Captured sample 1/5")
+    say.assert_not_called()
+    on_prompt(CHALLENGE)
 
-    assert say.call_count == 2
+    say.assert_called_once_with(HEAD_TURN_REQUEST)
 
 
 def test_keyword_embedder_ranks_shared_words_first_then_newest(tmp_path: Path) -> None:

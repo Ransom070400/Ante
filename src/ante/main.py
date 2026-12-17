@@ -229,8 +229,6 @@ def run(
         instance_path=instance_path,
         camera_enabled=not args.no_camera,
     )
-    if deps.camera_enabled:
-        deps.identity = create_identity(robot, instance_path)
 
     def build_handler(startup_voice: Optional[str] = None) -> ConversationHandler:
         """Build a Hugging Face realtime handler for the current runtime config."""
@@ -351,6 +349,9 @@ def run(
         logger.error("Failed to initialize tools: %s", e)
         sys.exit(1)
 
+    deps.say = stream_manager.say_now
+    if deps.camera_enabled:
+        deps.identity = create_identity(robot, instance_path, stream_manager.say_now)
     if deps.identity is not None and greet_people_enabled():
         PersonGreeter(deps.identity, stream_manager.say_when_quiet)
         deps.identity.start()

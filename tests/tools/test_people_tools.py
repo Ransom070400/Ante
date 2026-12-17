@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from ante.people import HEAD_TURN_REQUEST
 from ante.tools.core_tools import ToolDependencies
 from ante.tools.who_is_here import WhoIsHere
 from ante.tools.enroll_person import EnrollPerson
@@ -39,16 +40,35 @@ async def test_tools_degrade_without_cheta(tool: Any, kwargs: dict[str, Any]) ->
 
 
 @pytest.mark.asyncio
-async def test_who_is_here_returns_name_and_memories() -> None:
-    """A recognised person comes back with the facts remembered about them."""
+async def test_who_is_here_names_the_person_at_once_without_memories() -> None:
+    """Recognition alone does not prove the person is live, so nothing private is returned."""
     identity = MagicMock()
     identity.who_is_here.return_value = ALICE
+
+    result = await WhoIsHere()(_deps(identity))
+
+    assert result == {"recognized": True, "name": "Alice", "confidence": 0.84}
+    identity.verify_live.assert_not_called()
+    identity.recall.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("turned_head", [True, False])
+async def test_who_is_here_shares_memories_only_after_a_spoken_head_turn_request(turned_head: bool) -> None:
+    """The robot asks out loud for the head turn, and withholds memories when it does not happen."""
+    identity = MagicMock()
+    identity.who_is_here.return_value = ALICE
+    identity.verify_live.return_value = turned_head
     identity.recall.return_value = [MagicMock(text="Is learning the cello")]
+    deps = _deps(identity)
+    deps.say = MagicMock(return_value=True)
 
-    result = await WhoIsHere()(_deps(identity), topic="music")
+    result = await WhoIsHere()(deps, topic="music", include_memories=True)
 
-    assert result == {"recognized": True, "name": "Alice", "confidence": 0.84, "memories": ["Is learning the cello"]}
-    identity.recall.assert_called_once_with(ALICE, "music", 10)
+    deps.say.assert_called_once_with(HEAD_TURN_REQUEST)
+    assert result["name"] == "Alice"
+    assert result.get("memories") == (["Is learning the cello"] if turned_head else None)
+    assert ("memories_withheld" in result) is not turned_head
 
 
 @pytest.mark.asyncio
@@ -75,12 +95,27 @@ async def test_enroll_person_refuses_without_consent() -> None:
 async def test_enroll_person_enrolls_by_face_only() -> None:
     """Voice is skipped because the conversation loop owns the microphone."""
     identity = MagicMock()
+    identity.store.find_by_name.return_value = []
     identity.enroll.return_value = ALICE
 
     result = await EnrollPerson()(_deps(identity), name="Alice", consent=True)
 
     assert result == {"enrolled": "Alice"}
     identity.enroll.assert_called_once_with("Alice", consent=True, voice=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("visible", "expected"), [(ALICE, "already_enrolled"), (None, "error")])
+async def test_enroll_person_never_saves_a_second_person_under_one_name(visible: Any, expected: str) -> None:
+    """Asking again is harmless, and two people cannot share a name that the other tools look up."""
+    identity = MagicMock()
+    identity.store.find_by_name.return_value = [ALICE]
+    identity.who_is_here.return_value = visible
+
+    result = await EnrollPerson()(_deps(identity), name="Alice", consent=True)
+
+    assert expected in result
+    identity.enroll.assert_not_called()
 
 
 @pytest.mark.asyncio
