@@ -10,7 +10,7 @@ import asyncio
 import logging
 from typing import Any, List, Optional
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 
 import numpy as np
@@ -232,15 +232,23 @@ class LocalStream:
 
     def say_now(self, text: str) -> bool:
         """Have the model voice ``text`` from any thread; False without speaking when there is no session."""
+        return self.handler._is_connected() and self._submit(self.handler.say(text), "voice a message")
+
+    def note_presence(self, text: str) -> bool:
+        """Silently tell the model who is here from any thread; False when the app is not running yet."""
+        return self._submit(self.handler.note_presence(text), "pass on who is here")
+
+    def _submit(self, work: Coroutine[Any, Any, None], purpose: str) -> bool:
         loop = self._asyncio_loop
-        if loop is None or not self.handler._is_connected():
+        if loop is None:
+            work.close()
             return False
 
         def log_failure(future: Future[None]) -> None:
             if future.exception() is not None:
-                logger.warning("Could not voice %r: %s", text, future.exception())
+                logger.warning("Could not %s: %s", purpose, future.exception())
 
-        asyncio.run_coroutine_threadsafe(self.handler.say(text), loop).add_done_callback(log_failure)
+        asyncio.run_coroutine_threadsafe(work, loop).add_done_callback(log_failure)
         return True
 
     def _read_env_lines(self, env_path: Path) -> list[str]:

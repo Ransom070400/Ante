@@ -500,3 +500,20 @@ async def test_change_voice_updates_live_hf_session_without_restart(monkeypatch:
     restart.assert_not_awaited()
     session = captured_update["session"]
     assert session["audio"]["output"]["voice"] == "Serena"
+
+
+@pytest.mark.asyncio
+async def test_presence_note_is_silent_and_outlives_the_session() -> None:
+    """A note never asks for a reply, waits for a session, and is repeated when a new one opens."""
+    handler = HuggingFaceRealtimeHandler(MagicMock())
+    await handler.note_presence("Alice is here")
+
+    for _ in range(2):
+        handler.connection = MagicMock()
+        handler.connection.conversation.item.create = AsyncMock()
+        await handler._send_presence_note()
+        item = handler.connection.conversation.item.create.await_args.kwargs["item"]
+        assert item["role"] == "system"
+        assert item["content"][0]["text"] == "Alice is here"
+
+    assert handler._pending_responses.empty()

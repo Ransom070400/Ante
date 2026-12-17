@@ -353,7 +353,7 @@ def run(
     if deps.camera_enabled:
         deps.identity = create_identity(robot, instance_path, stream_manager.say_now)
     if deps.identity is not None and greet_people_enabled():
-        PersonGreeter(deps.identity, stream_manager.say_when_quiet)
+        PersonGreeter(deps.identity, stream_manager.say_when_quiet, stream_manager.note_presence)
         deps.identity.start()
         logger.info("Greeting enrolled people when they arrive")
 

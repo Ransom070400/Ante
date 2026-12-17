@@ -31,15 +31,16 @@ def test_find_person_rejects_missing_or_ambiguous_names(matches: tuple[SimpleNam
         find_person(_identity_with(*matches), "Sam")
 
 
-def _greeter(now: list[float]) -> tuple[PersonGreeter, MagicMock, MagicMock]:
+def _greeter(now: list[float]) -> tuple[PersonGreeter, MagicMock, MagicMock, MagicMock]:
     identity = MagicMock()
     say = MagicMock(return_value=True)
-    return PersonGreeter(identity, say, absence_s=30.0, clock=lambda: now[0]), identity, say
+    note = MagicMock(return_value=True)
+    return PersonGreeter(identity, say, note, absence_s=30.0, clock=lambda: now[0]), identity, say, note
 
 
 def test_greeter_greets_by_name_without_sharing_memories() -> None:
     """A photo can trigger an arrival, so the greeting holds the name and nothing remembered."""
-    greeter, identity, say = _greeter([0.0])
+    greeter, identity, say, _ = _greeter([0.0])
 
     greeter.on_arrived(SimpleNamespace(id="p1", name="Alice"))
 
@@ -52,7 +53,7 @@ def test_greeter_greets_by_name_without_sharing_memories() -> None:
 def test_greeter_greets_again_only_after_a_real_absence() -> None:
     """Looking away briefly is not a new arrival; coming back later is."""
     now = [0.0]
-    greeter, _, say = _greeter(now)
+    greeter, _, say, _ = _greeter(now)
     alice = SimpleNamespace(id="p1", name="Alice")
     greeter.on_arrived(alice)
 
@@ -65,6 +66,37 @@ def test_greeter_greets_again_only_after_a_real_absence() -> None:
     now[0] = 45.0
     greeter.on_arrived(alice)
     assert say.call_count == 2
+
+
+def test_model_learns_who_is_here_even_when_the_robot_is_too_busy_to_greet() -> None:
+    """An arrival during a conversation reaches the model once, and again only after they are gone."""
+    greeter, _, say, note = _greeter([0.0])
+    say.return_value = False
+    alice = SimpleNamespace(id="p1", name="Alice")
+
+    greeter.on_arrived(alice)
+    greeter.on_left(alice)
+    greeter.on_arrived(alice)
+    assert note.call_count == 1
+    assert "Alice is now in front of you" in note.call_args.args[0]
+
+    greeter.on_gone(alice)
+    assert "Alice is no longer in view" in note.call_args.args[0]
+    greeter.on_arrived(alice)
+    assert note.call_count == 3
+
+
+def test_someone_leaving_does_not_hide_the_person_who_took_their_place() -> None:
+    """The late departure of one person leaves the next person's name in use."""
+    greeter, _, _, note = _greeter([0.0])
+    alice, bob = SimpleNamespace(id="p1", name="Alice"), SimpleNamespace(id="p2", name="Bob")
+
+    greeter.on_arrived(alice)
+    greeter.on_left(alice)
+    greeter.on_arrived(bob)
+    greeter.on_gone(alice)
+
+    assert "Bob is now in front of you" in note.call_args.args[0]
 
 
 def test_enrolment_asks_for_the_head_turn_out_loud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

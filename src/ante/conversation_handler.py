@@ -157,3 +157,8 @@ class ConversationHandler(AsyncStreamHandler, ABC):
         open.
         """
         ...
+
+    @abstractmethod
+    async def note_presence(self, text: str) -> None:
+        """Silently tell the model who is in front of the robot, now and in later sessions."""
+        ...

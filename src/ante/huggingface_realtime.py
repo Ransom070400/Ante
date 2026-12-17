@@ -161,6 +161,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
         self._turn_response_created_at: float | None = None
         self._turn_first_audio_at: float | None = None
         self._startup_greeting_sent = False
+        self._presence_note: str | None = None
         self._in_flight_tool_calls: set[str] = set()
         self._tool_batch_needs_response = False
 
@@ -451,6 +452,22 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
         self._mark_activity("say")
         await self._safe_response_create()
 
+    async def note_presence(self, text: str) -> None:
+        """Add ``text`` to the conversation without asking for a reply, and repeat it in every later session."""
+        self._presence_note = text
+        await self._send_presence_note()
+
+    async def _send_presence_note(self) -> None:
+        if self._presence_note is None or not self.connection:
+            return
+        await self.connection.conversation.item.create(
+            item={
+                "type": "message",
+                "role": "system",
+                "content": [{"type": "input_text", "text": self._presence_note}],
+            },
+        )
+
     async def _send_startup_greeting_prompt(self) -> None:
         """Prompt the model to open the conversation once the session is ready."""
         if self._startup_greeting_sent or not self.connection:
@@ -737,6 +754,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
 
                 # Start the response sender worker
                 response_sender_task = asyncio.create_task(self._response_sender_loop(), name="response-sender")
+                await self._send_presence_note()
                 await self._send_startup_greeting_prompt()
 
                 async for event in self.connection:

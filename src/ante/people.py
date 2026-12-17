@@ -4,6 +4,7 @@ import re
 import time
 import zlib
 import logging
+import threading
 from pathlib import Path
 from collections.abc import Callable
 
@@ -82,33 +83,61 @@ def find_person(identity: Identity, name: str) -> Person:
 
 
 class PersonGreeter:
-    """Has the robot greet enrolled people by name when they walk up."""
+    """Has the robot greet enrolled people by name when they walk up, and know who it is talking to."""
 
     def __init__(
         self,
         identity: Identity,
         say: Callable[[str], bool],
+        note: Callable[[str], bool],
         absence_s: float = GREET_AFTER_ABSENCE_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Register for arrivals; ``say`` returns False when the robot cannot speak right now."""
+        """Register for arrivals.
+
+        ``say`` speaks and ``note`` informs the model silently; both return False when they could not.
+        """
         self._identity = identity
         self._say = say
+        self._note = note
         self._absence_s = absence_s
         self._clock = clock
         self._last_left: dict[str, float] = {}
+        self._noted_id: str | None = None
+        self._gone_timer: threading.Timer | None = None
         identity.on_person_arrived(self.on_arrived)
         identity.on_person_left(self.on_left)
 
     def on_left(self, person: Person) -> None:
-        """Note when ``person`` went out of view."""
+        """Note when ``person`` went out of view, and have the model forget them unless they soon return."""
         self._last_left[person.id] = self._clock()
+        self._gone_timer = threading.Timer(self._absence_s, self.on_gone, [person])
+        self._gone_timer.daemon = True
+        self._gone_timer.start()
+
+    def on_gone(self, person: Person) -> None:
+        """Tell the model that ``person`` has left, so it does not use their name for someone else."""
+        if self._noted_id == person.id and self._note(
+            f"[Camera note, not spoken by anyone: {person.name} is no longer in view. Do not reply to this note. "
+            f"Do not assume whoever speaks next is {person.name}.]"
+        ):
+            self._noted_id = None
 
     def on_arrived(self, person: Person) -> None:
-        """Greet ``person`` by name, unless they were only briefly out of view or the robot is busy.
+        """Tell the model ``person`` is here and greet them, unless they were only briefly out of view.
 
+        When a conversation is under way the greeting is skipped and their name comes up in the next reply.
         Nothing remembered about them is mentioned: a photo can trigger this.
         """
+        if self._gone_timer is not None:
+            self._gone_timer.cancel()
+        if self._noted_id != person.id and self._note(
+            f"[Camera note, not spoken by anyone: {person.name} is now in front of you, recognised with certainty. "
+            f"Do not reply to this note. Address {person.name} by name in your next reply, then now and then where "
+            "it feels natural.]"
+        ):
+            self._noted_id = person.id
+            logger.info("Recognised %s", person.name)
         left_at = self._last_left.get(person.id)
         if left_at is not None and self._clock() - left_at < self._absence_s:
             return
