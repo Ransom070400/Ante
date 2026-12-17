@@ -140,11 +140,13 @@ def run(
         HF_LOCAL_CONNECTION_MODE,
         config,
         set_instance_path,
+        greet_people_enabled,
         parse_hf_direct_target,
         get_hf_connection_selection,
         resolve_app_timeout_minutes,
         refresh_runtime_config_from_env,
     )
+    from ante.people import PersonGreeter, create_identity
     from ante.startup_settings import (
         StartupSettings,
         load_startup_settings_into_runtime,
@@ -227,6 +229,8 @@ def run(
         instance_path=instance_path,
         camera_enabled=not args.no_camera,
     )
+    if deps.camera_enabled:
+        deps.identity = create_identity(robot, instance_path)
 
     def build_handler(startup_voice: Optional[str] = None) -> ConversationHandler:
         """Build a Hugging Face realtime handler for the current runtime config."""
@@ -347,6 +351,11 @@ def run(
         logger.error("Failed to initialize tools: %s", e)
         sys.exit(1)
 
+    if deps.identity is not None and greet_people_enabled():
+        PersonGreeter(deps.identity, stream_manager.say_when_quiet)
+        deps.identity.start()
+        logger.info("Greeting enrolled people when they arrive")
+
     # Each async service → its own thread/loop
     movement_manager.start()
     # Audio-reactive head motion is driven by the daemon's wobbler, which
@@ -401,6 +410,8 @@ def run(
         # already in the sleep pose; on a plain stop it stays awake and
         # the daemon returns it to neutral once the process exits.
         movement_manager.stop(reset_to_neutral=False)
+        if deps.identity is not None:
+            deps.identity.close()
         try:
             robot.disable_wobbling()
         except Exception as e:
