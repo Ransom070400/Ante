@@ -1,0 +1,13 @@
+[Unit]
+Description=Wake Reachy Mini when its head is rubbed
+After=reachy-mini-daemon.service
+
+[Service]
+ExecStart=/venvs/apps_venv/bin/python /home/pollen/head-rub-wake/head_rub_wake.py
+Restart=always
+RestartSec=10
+User=pollen
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

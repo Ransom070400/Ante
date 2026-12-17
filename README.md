@@ -144,6 +144,19 @@ The tools are `who_is_here`, `enroll_person`, `remember_about_person` and
 memory file. Recognition is by face only, because the conversation loop owns the
 microphone, and it needs the camera (`--no-camera` disables it).
 
+## Waking it by rubbing its head
+
+On the Wireless robot, choose Ante as the startup app so that pushing an antenna wakes the robot
+and starts it. To also wake it with a firm rub on the head, install the small watcher service:
+
+```bash
+ssh pollen@reachy-mini.local mkdir -p head-rub-wake
+scp scripts/head_rub_wake/* pollen@reachy-mini.local:head-rub-wake/
+ssh pollen@reachy-mini.local 'sudo cp head-rub-wake/head-rub-wake.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now head-rub-wake'
+```
+
+Remove it with `sudo systemctl disable --now head-rub-wake`.
+
 ## Running
 
 Start the 0G backend first, then the app:
