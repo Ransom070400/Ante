@@ -1,0 +1,127 @@
+"""Tests for the optional cheta-backed people memory."""
+
+from types import SimpleNamespace
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from cheta.storage import Store
+from cheta.liveness import CHALLENGE
+from cryptography.fernet import Fernet
+
+from ante.people import HEAD_TURN_REQUEST, PersonGreeter, KeywordEmbedder, find_person, create_identity
+
+
+def _identity_with(*people: SimpleNamespace) -> MagicMock:
+    identity = MagicMock()
+    identity.store.find_by_name.return_value = list(people)
+    return identity
+
+
+def test_find_person_returns_the_single_match() -> None:
+    """One enrolled person with that name is returned."""
+    alice = SimpleNamespace(id="p1", name="Alice")
+    assert find_person(_identity_with(alice), " Alice ") is alice
+
+
+@pytest.mark.parametrize("matches", [(), (SimpleNamespace(id="p1"), SimpleNamespace(id="p2"))])
+def test_find_person_rejects_missing_or_ambiguous_names(matches: tuple[SimpleNamespace, ...]) -> None:
+    """No match and several matches both raise, so a tool never acts on the wrong person."""
+    with pytest.raises(LookupError):
+        find_person(_identity_with(*matches), "Sam")
+
+
+def _greeter(now: list[float]) -> tuple[PersonGreeter, MagicMock, MagicMock, MagicMock]:
+    identity = MagicMock()
+    say = MagicMock(return_value=True)
+    note = MagicMock(return_value=True)
+    return PersonGreeter(identity, say, note, absence_s=30.0, clock=lambda: now[0]), identity, say, note
+
+
+def test_greeter_greets_by_name_without_sharing_memories() -> None:
+    """A photo can trigger an arrival, so the greeting holds the name and nothing remembered."""
+    greeter, identity, say, _ = _greeter([0.0])
+
+    greeter.on_arrived(SimpleNamespace(id="p1", name="Alice"))
+
+    identity.on_person_arrived.assert_called_once_with(greeter.on_arrived)
+    identity.on_person_left.assert_called_once_with(greeter.on_left)
+    assert "Alice" in say.call_args.args[0]
+    identity.recall.assert_not_called()
+
+
+def test_greeter_greets_again_only_after_a_real_absence() -> None:
+    """Looking away briefly is not a new arrival; coming back later is."""
+    now = [0.0]
+    greeter, _, say, _ = _greeter(now)
+    alice = SimpleNamespace(id="p1", name="Alice")
+    greeter.on_arrived(alice)
+
+    greeter.on_left(alice)
+    now[0] = 10.0
+    greeter.on_arrived(alice)
+    assert say.call_count == 1
+
+    greeter.on_left(alice)
+    now[0] = 45.0
+    greeter.on_arrived(alice)
+    assert say.call_count == 2
+
+
+def test_model_learns_who_is_here_even_when_the_robot_is_too_busy_to_greet() -> None:
+    """An arrival during a conversation reaches the model once, and again only after they are gone."""
+    greeter, _, say, note = _greeter([0.0])
+    say.return_value = False
+    alice = SimpleNamespace(id="p1", name="Alice")
+
+    greeter.on_arrived(alice)
+    greeter.on_left(alice)
+    greeter.on_arrived(alice)
+    assert note.call_count == 1
+    assert "Alice is now in front of you" in note.call_args.args[0]
+
+    greeter.on_gone(alice)
+    assert "Alice is no longer in view" in note.call_args.args[0]
+    greeter.on_arrived(alice)
+    assert note.call_count == 3
+
+
+def test_someone_leaving_does_not_hide_the_person_who_took_their_place() -> None:
+    """The late departure of one person leaves the next person's name in use."""
+    greeter, _, _, note = _greeter([0.0])
+    alice, bob = SimpleNamespace(id="p1", name="Alice"), SimpleNamespace(id="p2", name="Bob")
+
+    greeter.on_arrived(alice)
+    greeter.on_left(alice)
+    greeter.on_arrived(bob)
+    greeter.on_gone(alice)
+
+    assert "Bob is now in front of you" in note.call_args.args[0]
+
+
+def test_enrolment_asks_for_the_head_turn_out_loud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The head-turn prompt is spoken, not only logged; progress messages stay in the log."""
+    identity_class = MagicMock()
+    monkeypatch.setattr("ante.people.Identity", identity_class)
+    say = MagicMock(return_value=True)
+
+    create_identity(MagicMock(), tmp_path, say)
+    on_prompt = identity_class.call_args.kwargs["on_prompt"]
+    on_prompt("Captured sample 1/5")
+    say.assert_not_called()
+    on_prompt(CHALLENGE)
+
+    say.assert_called_once_with(HEAD_TURN_REQUEST)
+
+
+def test_keyword_embedder_ranks_shared_words_first_then_newest(tmp_path: Path) -> None:
+    """A fact sharing a word with the query comes first; unrelated facts follow, newest first."""
+    store = Store(tmp_path, "ante", key=Fernet.generate_key())
+    embedder = KeywordEmbedder()
+    alice = store.add_person("Alice", consent=True)
+    for fact in ("Is learning the cello", "Has a dog named Rex", "Works nights"):
+        store.add_memory(alice.id, fact, embedder.embed_document(fact))
+
+    found = store.search_memories(alice.id, embedder.embed_query("cello lessons"), 3)
+
+    assert [memory.text for memory in found] == ["Is learning the cello", "Works nights", "Has a dog named Rex"]

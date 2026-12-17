@@ -121,6 +121,42 @@ refuses everything afterwards with `required minimum is 1.003071 0G` — the res
 the fee that first request just incurred. Give each provider at least 1 0G of headroom
 on top of its reserve.
 
+## Remembering people
+
+Ante can recognise people by face and remember facts about them, using
+[cheta](https://github.com/Ransom070400/cheta). Faces are recognised on the device: only
+encrypted face signatures and memory text are stored, never photos, and nothing is
+enrolled without the person agreeing out loud.
+
+Ante says a recognised person's name at once, so a photo of them can trigger it too. Before
+sharing facts it has saved about them, it asks them once to turn their head. The name, and those
+facts once shared, are sent to whichever language model is configured so it can talk about them.
+
+cheta is installed with Ante. Download its two face models once (39 MB):
+
+```bash
+python -m cheta.models face
+```
+
+The tools are `who_is_here`, `enroll_person`, `remember_about_person` and
+`forget_person`, enabled in every bundled profile; add them to a custom profile's
+`default_tools` to use them there. Data lives in `people/` next to the app's
+memory file. Recognition is by face only, because the conversation loop owns the
+microphone, and it needs the camera (`--no-camera` disables it).
+
+## Waking it by rubbing its head
+
+On the Wireless robot, choose Ante as the startup app so that pushing an antenna wakes the robot
+and starts it. To also wake it with a rub on the head, install the small watcher service:
+
+```bash
+ssh pollen@reachy-mini.local mkdir -p head-rub-wake
+scp scripts/head_rub_wake/* pollen@reachy-mini.local:head-rub-wake/
+ssh pollen@reachy-mini.local 'sudo cp head-rub-wake/head-rub-wake.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now head-rub-wake'
+```
+
+Remove it with `sudo systemctl disable --now head-rub-wake`.
+
 ## Running
 
 Start the 0G backend first, then the app:
@@ -154,6 +190,7 @@ set off by a television in the background. Reading one REST value cannot.
 | `HF_REALTIME_CONNECTION_MODE` | Must be `local` so the app uses this backend |
 | `HF_REALTIME_WS_URL` | Where `ante-0g-server` is listening |
 | `REACHY_MINI_CUSTOM_PROFILE` | Ante's personality, from `profiles/` |
+| `ANTE_GREET_PEOPLE` | `true` makes Ante recognise enrolled people in the background. It greets them by name when they walk up or come back after 30 seconds, or uses their name in its next reply when a conversation is under way. Keeps face recognition running, so it is off by default |
 | `ANTE_PIPER_VOICE` | Piper `.onnx` voice file. Without it, the server falls back to macOS `say` for laptop development |
 
 ## Known characteristics
