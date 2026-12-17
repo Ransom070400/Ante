@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Callable, ClassVar, 
 from pathlib import Path
 from dataclasses import dataclass
 
+from cheta import Identity  # pydantic resolves ToolDependencies at runtime, so not under TYPE_CHECKING
+
 from reachy_mini import ReachyMini
 from ante.config import config, list_tool_module_names
 from ante.mcp_client import McpToolTimeoutError, McpToolInvocationError
@@ -22,8 +24,6 @@ from ante.tools.tool_constants import SystemTool
 
 
 if TYPE_CHECKING:
-    from cheta import Identity
-
     from ante.mcp_client import RemoteMcpToolClient
     from ante.tools.background_tool_manager import BackgroundToolManager
 
@@ -46,7 +46,7 @@ class ToolDependencies:
     camera_enabled: bool = False
     motion_duration_s: float = 1.0
     go_to_sleep: Callable[[], dict[str, Any]] | None = None
-    identity: "Identity | None" = None
+    identity: Identity | None = None
 
 
 class ToolSpec(TypedDict):

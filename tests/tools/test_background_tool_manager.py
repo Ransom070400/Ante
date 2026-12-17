@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ante.tools.core_tools import ToolDependencies
 from ante.tools.tool_constants import ToolState
 from ante.tools.background_tool_manager import (
     ToolProgress,
@@ -61,6 +62,15 @@ def _make_routine(
 # ---------------------------------------------------------------------------
 # Model / data-class sanity checks
 # ---------------------------------------------------------------------------
+
+
+def test_tool_call_routine_accepts_real_dependencies() -> None:
+    """Every tool call builds this model, so an unresolvable dependency type would end the session."""
+    deps = ToolDependencies(reachy_mini=MagicMock(), movement_manager=MagicMock())
+
+    routine = ToolCallRoutine(tool_name="camera", args_json_str="{}", deps=deps)
+
+    assert routine.deps.identity is None
 
 
 class TestToolProgress:
