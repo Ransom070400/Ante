@@ -1,11 +1,14 @@
 """Tests for the optional cheta-backed people memory."""
 
 from types import SimpleNamespace
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from cheta.storage import Store
+from cryptography.fernet import Fernet
 
-from ante.people import PersonGreeter, find_person
+from ante.people import PersonGreeter, KeywordEmbedder, find_person
 
 
 def _identity_with(*people: SimpleNamespace) -> MagicMock:
@@ -71,3 +74,16 @@ def test_greeter_retries_when_the_robot_could_not_speak() -> None:
     greeter.on_arrived(alice)
 
     assert say.call_count == 2
+
+
+def test_keyword_embedder_ranks_shared_words_first_then_newest(tmp_path: Path) -> None:
+    """A fact sharing a word with the query comes first; unrelated facts follow, newest first."""
+    store = Store(tmp_path, "ante", key=Fernet.generate_key())
+    embedder = KeywordEmbedder()
+    alice = store.add_person("Alice", consent=True)
+    for fact in ("Is learning the cello", "Has a dog named Rex", "Works nights"):
+        store.add_memory(alice.id, fact, embedder.embed_document(fact))
+
+    found = store.search_memories(alice.id, embedder.embed_query("cello lessons"), 3)
+
+    assert [memory.text for memory in found] == ["Is learning the cello", "Works nights", "Has a dog named Rex"]

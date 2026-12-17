@@ -1,11 +1,16 @@
 """Optional face-based memory of people, backed by cheta."""
 
+import re
 import time
+import zlib
 import logging
 from pathlib import Path
 from collections.abc import Callable
 
+import numpy as np
 from cheta import Person, Identity
+from cheta.memory import DIM
+from numpy.typing import NDArray
 
 from reachy_mini import ReachyMini
 from ante.memory import memory_path_for_instance
@@ -18,13 +23,36 @@ GREET_COOLDOWN_S = 600.0
 GREET_TOPIC = "what do they like or care about"
 
 
+class KeywordEmbedder:
+    """Match memories to a query by shared words, sparing the robot cheta's 133 MB language model."""
+
+    def embed_document(self, text: str) -> NDArray[np.float32]:
+        """Return a normalised vector counting the words of ``text``."""
+        vector = np.zeros(DIM, dtype=np.float32)
+        for word in re.findall(r"\w+", text.lower()):
+            vector[zlib.crc32(word.encode()) % DIM] += 1.0  # hash() is salted per process
+        norm = np.linalg.norm(vector)
+        return vector / norm if norm else vector
+
+    def embed_query(self, text: str) -> NDArray[np.float32]:
+        """Return the vector of ``text``, comparable with stored documents."""
+        return self.embed_document(text)
+
+
 def create_identity(robot: ReachyMini, instance_path: str | Path | None = None) -> Identity:
     """Return a cheta Identity on the robot's camera.
 
     Voice is left to the conversation loop, which owns the microphone, so people are recognised by face only.
     """
     data_dir = memory_path_for_instance(instance_path).parent / PEOPLE_DIRNAME
-    return Identity(app="ante", camera="reachy", data_dir=data_dir, robot=robot, on_prompt=logger.info)
+    return Identity(
+        app="ante",
+        camera="reachy",
+        data_dir=data_dir,
+        robot=robot,
+        on_prompt=logger.info,
+        text_embedder=KeywordEmbedder(),
+    )
 
 
 def find_person(identity: Identity, name: str) -> Person:
