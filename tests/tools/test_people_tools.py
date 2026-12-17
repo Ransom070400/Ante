@@ -48,7 +48,7 @@ async def test_who_is_here_returns_name_and_memories() -> None:
     result = await WhoIsHere()(_deps(identity), topic="music")
 
     assert result == {"recognized": True, "name": "Alice", "confidence": 0.84, "memories": ["Is learning the cello"]}
-    identity.recall.assert_called_once_with(ALICE, "music", 5)
+    identity.recall.assert_called_once_with(ALICE, "music", 10)
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ from ante.tools.core_tools import Tool, ToolDependencies
 
 logger = logging.getLogger(__name__)
 
-RECALL_LIMIT = 5
+RECALL_LIMIT = 10  # recall matches words, not meaning, so let the model pick from more facts
 
 
 class WhoIsHere(Tool):
