@@ -126,8 +126,11 @@ on top of its reserve.
 Ante can recognise people by face and remember facts about them, using
 [cheta](https://github.com/Ransom070400/cheta). Faces are recognised on the device: only
 encrypted face signatures and memory text are stored, never photos, and nothing is
-enrolled without the person agreeing out loud. When Ante recognises someone, their name
-and remembered facts are sent to the language model on 0G so it can talk about them.
+enrolled without the person agreeing out loud.
+
+Ante says a recognised person's name at once, so a photo of them can trigger it too. Before
+sharing what it remembers about them, it asks them to turn their head. The name, and those
+facts once shared, are sent to whichever language model is configured so it can talk about them.
 
 cheta is installed with Ante. Download its two face models once (39 MB):
 
@@ -174,7 +177,7 @@ set off by a television in the background. Reading one REST value cannot.
 | `HF_REALTIME_CONNECTION_MODE` | Must be `local` so the app uses this backend |
 | `HF_REALTIME_WS_URL` | Where `ante-0g-server` is listening |
 | `REACHY_MINI_CUSTOM_PROFILE` | Ante's personality, from `profiles/` |
-| `ANTE_GREET_PEOPLE` | `true` makes Ante greet enrolled people by name when they walk up, mentioning something it remembers. Keeps face recognition running, so it is off by default |
+| `ANTE_GREET_PEOPLE` | `true` makes Ante greet enrolled people by name when they walk up or come back after 30 seconds. Keeps face recognition running, so it is off by default |
 | `ANTE_PIPER_VOICE` | Piper `.onnx` voice file. Without it, the server falls back to macOS `say` for laptop development |
 
 ## Known characteristics
