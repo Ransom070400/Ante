@@ -3,11 +3,13 @@
 import {
   applyVoice,
   describeError,
+  getControls,
   getCurrentVoice,
   getLanguage,
   getStatus,
   listVoices,
   saveBackendConfig,
+  saveControls,
   setLanguage,
   untilReady,
 } from "../api.js";
@@ -34,6 +36,7 @@ export async function mountSettingsView({ outlet, signal }) {
         refreshVoices({ voiceSection, signal }),
       ]),
   });
+  const controlsSection = buildControlsSection();
   const languageSection = buildLanguageSection();
   const voiceSection = buildVoiceSection();
   const statusSection = buildStatusSection();
@@ -45,16 +48,18 @@ export async function mountSettingsView({ outlet, signal }) {
       "header",
       { class: "view-header" },
       h("h1", { class: "view-title" }, "Settings"),
-      h("p", { class: "view-subtitle" }, "Connection, language, voice, and runtime state for Reachy Mini.")
+      h("p", { class: "view-subtitle" }, "Everyday controls, language, voice, and connection for Reachy Mini.")
     ),
-    connectionSection.element,
+    controlsSection.element,
     languageSection.element,
     voiceSection.element,
+    connectionSection.element,
     statusSection.element
   );
   outlet.replaceChildren(view);
 
   await Promise.all([
+    refreshControls({ controlsSection, signal }),
     refreshLanguage({ languageSection, signal }),
     refreshStatus({ statusSection, connectionSection, signal }),
     refreshVoices({ voiceSection, signal }),
@@ -190,6 +195,102 @@ function buildConnectionSection({ onSaved } = {}) {
       syncLocalFields();
     },
   };
+}
+
+function buildControlsSection() {
+  const field = (label, control) =>
+    h("label", { class: "settings-field" }, h("span", { class: "settings-label" }, label), control);
+  const input = (attrs) => h("input", { class: "settings-input", ...attrs });
+
+  const volume = input({ type: "range", name: "volume", min: "0", max: "100", step: "5" });
+  const volumeLabel = h("span", { class: "settings-label" }, "Volume");
+  const sleep = input({ type: "number", name: "sleep_after_minutes", min: "0", max: "1440", step: "1", required: "required" });
+  const quiet = h("input", { type: "checkbox", name: "quiet" });
+  const quietStart = input({ type: "time", name: "quiet_start", required: "required", value: "22:00" });
+  const quietEnd = input({ type: "time", name: "quiet_end", required: "required", value: "07:00" });
+  const quietFields = h("div", { class: "settings-field-row" }, field("From", quietStart), field("Until", quietEnd));
+  const zoneHint = h("p", { class: "settings-hint" });
+  const status = h("p", { class: "settings-status", role: "status", "aria-live": "polite" });
+  const submitButton = h("button", { type: "submit", class: "btn btn--primary" }, "Save controls");
+  const fields = h(
+    "fieldset",
+    { class: "settings-form settings-fieldset", disabled: "disabled" },
+    h("label", { class: "settings-field" }, volumeLabel, volume),
+    field("Go to sleep after this many minutes without a conversation (0 = never)", sleep),
+    h("label", { class: "settings-check" }, quiet, "Quiet hours: don't greet anyone or pass on messages"),
+    quietFields,
+    h("p", { class: "settings-hint" }, "Reminders are still said out loud during quiet hours."),
+    zoneHint,
+    h("div", { class: "settings-actions" }, submitButton)
+  );
+  const form = h("form", { class: "settings-form" }, fields, status);
+  const element = h(
+    "section",
+    { class: "settings-section" },
+    h("h2", { class: "settings-section-title" }, "Everyday controls"),
+    form
+  );
+
+  let savedVolume = null;
+  const showVolume = () => (volumeLabel.textContent = `Volume: ${volume.value}%`);
+  const syncQuiet = () => {
+    quietFields.hidden = !quiet.checked;
+    quietStart.disabled = quietEnd.disabled = !quiet.checked;
+  };
+  volume.addEventListener("input", showVolume);
+  quiet.addEventListener("change", syncQuiet);
+
+  function render(controls) {
+    savedVolume = controls.volume;
+    volume.disabled = savedVolume == null;
+    if (savedVolume == null) {
+      volumeLabel.textContent = "Volume: unavailable right now";
+    } else {
+      volume.value = String(savedVolume);
+      showVolume();
+    }
+    sleep.value = String(controls.sleep_after_minutes);
+    quiet.checked = Boolean(controls.quiet_hours);
+    if (controls.quiet_hours) [quietStart.value, quietEnd.value] = controls.quiet_hours.split("-");
+    syncQuiet();
+    zoneHint.textContent = controls.timezone ? `Reachy's clock is set to ${controls.timezone}.` : "";
+    fields.disabled = false;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const changes = {
+      sleep_after_minutes: Number(sleep.value),
+      quiet_hours: quiet.checked ? `${quietStart.value}-${quietEnd.value}` : "off",
+      timezone: browserTimezone(),
+    };
+    // Reachy plays a sound whenever the volume is set, so leave it alone unless it changed.
+    if (!volume.disabled && Number(volume.value) !== savedVolume) changes.volume = Number(volume.value);
+    fields.disabled = true;
+    status.classList.remove("is-error");
+    status.textContent = "Saving…";
+    try {
+      render(await saveControls(changes));
+      status.textContent = "Saved.";
+    } catch (error) {
+      status.textContent = `Failed to save: ${describeError(error)}`;
+      status.classList.add("is-error");
+      fields.disabled = false;
+    }
+  });
+
+  return {
+    element,
+    render,
+    renderUnavailable(error) {
+      status.textContent = describeError(error);
+      status.classList.add("is-error");
+    },
+  };
+}
+
+function browserTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 function buildLanguageSection() {
@@ -366,7 +467,8 @@ function buildStatusSection() {
   return {
     element,
     render(payload) {
-      remedy.hidden = Boolean(payload.backend_connected);
+      // Only a local backend is the user's to start.
+      remedy.hidden = payload.backend_connected || payload.hf_connection_mode !== HF_CONNECTION_MODES.LOCAL;
       list.replaceChildren();
       list.appendChild(statusRow("HF connection", formatHfMode(payload.hf_connection_mode)));
       if (payload.hf_connection_mode === HF_CONNECTION_MODES.LOCAL) {
@@ -405,7 +507,7 @@ function buildStatusSection() {
       }
     },
     renderUnavailable(error) {
-      remedy.hidden = false;
+      remedy.hidden = true;
       list.replaceChildren(statusRow("Backend", `Unavailable: ${describeError(error)}`, "warn"));
     },
   };
@@ -442,6 +544,15 @@ async function refreshStatus({ statusSection, connectionSection, signal }) {
   } catch (error) {
     if (signal.aborted) return;
     statusSection.renderUnavailable(error);
+  }
+}
+
+async function refreshControls({ controlsSection, signal }) {
+  try {
+    const controls = await untilReady(getControls, signal);
+    if (!signal.aborted) controlsSection.render(controls);
+  } catch (error) {
+    if (!signal.aborted) controlsSection.renderUnavailable(error);
   }
 }
 

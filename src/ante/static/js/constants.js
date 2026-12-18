@@ -39,6 +39,7 @@ export const GLOW_BY_STATE = Object.freeze({
 export const ROUTES = Object.freeze({
   TALK: "#/",
   PERSONALITIES: "#/personalities",
+  PEOPLE: "#/people",
   SETTINGS: "#/settings",
   TOOLS: "#/tools",
 });

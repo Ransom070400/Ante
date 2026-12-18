@@ -144,6 +144,20 @@ export const applyVoice = (voice) => rpcCall("voices.apply", { voice });
 export const getLanguage = () => rpcCall("language.get");
 export const setLanguage = (language) => rpcCall("language.set", { language });
 
+export const listPeople = () => rpcCall("people.list");
+export const renamePerson = (person_id, name) => rpcCall("people.rename", { person_id, name });
+export const forgetPerson = (person_id) => rpcCall("people.forget", { person_id });
+export const saveFact = (person_id, text, fact_id) =>
+  rpcCall("people.save_fact", { person_id, text, fact_id });
+export const deleteFact = (person_id, fact_id) =>
+  rpcCall("people.delete_fact", { person_id, fact_id });
+export const saveNote = (text, note_id) => rpcCall("notes.save", { text, note_id });
+export const deleteNote = (note_id) => rpcCall("notes.delete", { note_id });
+export const deleteErrand = (errand_id) => rpcCall("errands.delete", { errand_id });
+
+export const getControls = () => rpcCall("controls.get");
+export const saveControls = (changes) => rpcCall("controls.set", changes);
+
 export const saveBackendConfig = (payload) => rpcCall("backend.config", payload);
 
 export const listToolSpaces = () => rpcCall("tool_spaces.list");
@@ -175,6 +189,12 @@ const ERROR_MESSAGES = Object.freeze({
   invalid_tool_selection: "One or more selected tools are no longer available.",
   unknown_profile: "That personality is no longer available.",
   invalid_language: "That language isn't available.",
+  empty_text: "Write something first.",
+  name_taken: "Someone else is already saved with that name.",
+  unknown_person: "That person is no longer saved.",
+  unknown_fact: "That is no longer saved.",
+  invalid_control: "One of those settings doesn't look right.",
+  volume_failed: "Reachy didn't accept the volume. Everything else was saved.",
   missing_voice: "Choose a voice first.",
   profile_locked: "Profile switching is locked by the administrator.",
   profile_in_use: "This personality is active or set to load at startup. Switch to another one first.",

@@ -17,8 +17,8 @@ import numpy as np
 
 from reachy_mini import ReachyMini
 from reachy_mini.io.jsonrpc import JsonRpcError
-from reachy_mini.apps.jsonrpc_server import JsonRpcServer
 from reachy_mini.media.media_manager import MediaBackend
+from ante.rpc import SameOriginRpcServer
 from ante.config import (
     LANGUAGES,
     HF_BACKEND,
@@ -43,6 +43,8 @@ from ante.config import (
 )
 from ante.prompts import get_session_voice, get_session_instructions
 from ante.streaming import AdditionalOutputs, audio_to_float32
+from ante.people_routes import register_people_methods
+from ante.controls_routes import register_controls_methods
 from ante.startup_settings import read_startup_settings, write_startup_settings
 from ante.tools.core_tools import initialize_tools
 from ante.tool_space_routes import register_tool_space_methods
@@ -139,7 +141,7 @@ class LocalStream:
         # JSON-RPC control surface (mounted at /rpc in _init_settings_ui_if_needed).
         # Notifications (conversation.turn/phase/transcript/activity) are pushed
         # here from activity + transcripts. Survives handler rebuilds (mounted once).
-        self._rpc: Optional[JsonRpcServer] = None
+        self._rpc: Optional[SameOriginRpcServer] = None
         self._last_turn_state: Optional[str] = None
         # Per-role throttle timestamps for conversation.level (orb audio meter).
         self._last_level_emit: dict[str, float] = {}
@@ -240,6 +242,10 @@ class LocalStream:
     def say_now(self, text: str) -> bool:
         """Have the model voice ``text`` from any thread; False without speaking when there is no session."""
         return self.handler._is_connected() and self._submit(self.handler.say(text), "voice a message")
+
+    def refresh_instructions(self) -> bool:
+        """Have the model use changed memories from any thread; a later session picks them up by itself."""
+        return self._submit(self.handler.refresh_instructions(), "refresh the instructions")
 
     def note_presence(self, text: str) -> bool:
         """Silently tell the model who is here from any thread; False when the app is not running yet."""
@@ -605,7 +611,7 @@ class LocalStream:
         # The single wire format both the local browser UI and remote WebRTC
         # clients use (the daemon relays it over the DataChannel). Notifications
         # (conversation.turn/phase/transcript/activity) are pushed from activity.
-        rpc = JsonRpcServer()
+        rpc = SameOriginRpcServer()
 
         # SDK isn't marked py.typed, so mypy sees rpc.method as untyped; safe here.
         @rpc.method("conversation.status")  # type: ignore[untyped-decorator]
@@ -727,6 +733,9 @@ class LocalStream:
             )
         except Exception:
             logger.exception("Failed to register profile tool methods; personality tool settings will be unavailable")
+
+        register_people_methods(rpc, self.handler.deps)
+        register_controls_methods(rpc, self._robot, self._persist_env_values)
 
         self._settings_initialized = True
 

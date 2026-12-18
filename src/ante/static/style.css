@@ -1438,6 +1438,7 @@ body {
 
 /* The scrolling views end flush against the viewport edge without this. */
 .view--home,
+.view--people,
 .view--settings,
 .view--tools {
   padding-bottom: 20px;
@@ -1472,4 +1473,43 @@ body {
   font-size: 13px;
   color: var(--accent);
   white-space: pre;
+}
+
+.people-list {
+  display: grid;
+  gap: 18px;
+}
+
+.people-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.people-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.people-text {
+  overflow-wrap: anywhere;
+}
+
+.settings-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-field-row[hidden] {
+  display: none;
 }

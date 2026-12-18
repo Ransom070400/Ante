@@ -15,7 +15,7 @@ def test_inactivity_timeout_thread_goes_to_sleep() -> None:
     go_to_sleep = MagicMock(return_value={"status": "sleeping"})
 
     thread = main_mod._start_inactivity_timeout_thread(
-        timeout_minutes=0.0001,
+        get_timeout_minutes=lambda: 0.0001,
         stream_manager=stream_manager,
         logger=MagicMock(),
         app_stop_event=threading.Event(),
@@ -33,7 +33,7 @@ def test_inactivity_timeout_thread_closes_stream_manager_without_sleep_callback(
     stream_manager = SimpleNamespace(seconds_since_addressed=lambda: 10.0, close=MagicMock())
 
     thread = main_mod._start_inactivity_timeout_thread(
-        timeout_minutes=0.0001,
+        get_timeout_minutes=lambda: 0.0001,
         stream_manager=stream_manager,
         logger=MagicMock(),
         app_stop_event=threading.Event(),

@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import numpy as np
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 import ante.console as console_mod
@@ -158,6 +158,7 @@ async def test_activity_from_rebuilt_handler_reaches_rpc_clients() -> None:
     class FakeHandler:
         def __init__(self) -> None:
             self.observer: Any = None
+            self.deps: Any = None
 
         def set_activity_observer(self, observer: Any) -> None:
             self.observer = observer
@@ -879,3 +880,20 @@ def test_language_choice_is_saved_and_spoken(
     assert "REALTIME_TRANSCRIPTION_LANGUAGE=fr" in (tmp_path / ".env").read_text(encoding="utf-8")
     assert "Speak French by default" in get_session_instructions()
     assert stream._restart_requested.is_set() is reconnects
+
+
+@pytest.mark.parametrize(("origin", "accepted"), [("http://testserver", True), ("https://evil.example", False)])
+def test_other_websites_cannot_use_the_control_channel(origin: str, accepted: bool) -> None:
+    """A page on another site must not be able to read what people told the robot."""
+    app = FastAPI()
+    robot = SimpleNamespace(media=SimpleNamespace(audio=None, backend=None))
+    LocalStream(MagicMock(), robot, settings_app=app)._init_settings_ui_if_needed()
+
+    try:
+        with TestClient(app).websocket_connect("/rpc", headers={"origin": origin}) as ws:
+            ws.send_json({"jsonrpc": "2.0", "id": "1", "method": "conversation.mic", "params": {}})
+            answered = "result" in ws.receive_json()
+    except WebSocketDisconnect:
+        answered = False
+
+    assert answered is accepted

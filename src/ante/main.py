@@ -29,20 +29,19 @@ if TYPE_CHECKING:
 
 
 def _start_inactivity_timeout_thread(
-    timeout_minutes: float,
+    get_timeout_minutes: Callable[[], float | None],
     stream_manager: LocalStream,
     logger: logging.Logger,
     app_stop_event: threading.Event | None,
     go_to_sleep: Callable[[], dict[str, Any]] | None = None,
 ) -> threading.Thread:
     """Start a daemon that puts the app to sleep after inactivity."""
-    timeout_seconds = timeout_minutes * 60.0
 
     def poll_inactivity_timeout() -> None:
-        logger.info("App inactivity timeout enabled: %.1f minutes.", timeout_minutes)
         while app_stop_event is None or not app_stop_event.is_set():
             elapsed = stream_manager.seconds_since_addressed()
-            if elapsed >= timeout_seconds:
+            timeout_minutes = get_timeout_minutes()  # it can change on the settings page
+            if timeout_minutes is not None and elapsed >= timeout_minutes * 60.0:
                 logger.info("No activity for %.1f minutes; going to sleep.", elapsed / 60.0)
                 try:
                     if go_to_sleep is not None:
@@ -139,6 +138,7 @@ def run(
     from ante.config import (
         HF_LOCAL_CONNECTION_MODE,
         config,
+        in_quiet_hours,
         set_instance_path,
         greet_people_enabled,
         parse_hf_direct_target,
@@ -148,6 +148,8 @@ def run(
     )
     from ante.memory import memory_path_for_instance
     from ante.people import PEOPLE_DIRNAME, PersonGreeter, create_identity
+    from ante.errands import POLL_S, ReminderClock, errands_for_instance
+    from ante.look_around import look_around
     from ante.startup_settings import (
         StartupSettings,
         load_startup_settings_into_runtime,
@@ -351,14 +353,18 @@ def run(
         sys.exit(1)
 
     deps.say = stream_manager.say_now
+    deps.refresh_instructions = stream_manager.refresh_instructions
+    errands = errands_for_instance(instance_path)
+    greeter: PersonGreeter | None = None
     if deps.camera_enabled:
         deps.identity = create_identity(robot, instance_path, stream_manager.say_now)
     if deps.identity is not None and greet_people_enabled():
-        PersonGreeter(
+        greeter = PersonGreeter(
             deps.identity,
             stream_manager.say_when_quiet,
             stream_manager.note_presence,
             memory_path_for_instance(instance_path).parent / PEOPLE_DIRNAME,
+            errands,
         )
         if deps.identity.store.list_people():
             deps.identity.start()
@@ -371,9 +377,33 @@ def run(
     # assistant audio through that pipeline directly.
     robot.enable_wobbling()
 
-    timeout_minutes = resolve_app_timeout_minutes()
-    if timeout_minutes is not None:
-        _start_inactivity_timeout_thread(timeout_minutes, stream_manager, logger, app_stop_event, run_go_to_sleep_tool)
+    _start_inactivity_timeout_thread(
+        resolve_app_timeout_minutes, stream_manager, logger, app_stop_event, run_go_to_sleep_tool
+    )
+
+    reminders = ReminderClock(errands, stream_manager.say_when_quiet, stream_manager.say_now)
+
+    def poll_errands() -> None:
+        while app_stop_event is None or not app_stop_event.is_set():
+            try:
+                reminders.check()
+                if greeter is not None:
+                    greeter.pass_on()
+            except Exception as e:
+                logger.error("Could not pass on a reminder or message: %s", e)
+            time.sleep(POLL_S)
+
+    threading.Thread(target=poll_errands, daemon=True, name="errands").start()
+
+    if (
+        greeter is not None
+        and deps.identity is not None
+        and deps.identity.store.list_people()
+        and not in_quiet_hours()
+    ):
+        threading.Thread(
+            target=look_around, args=(deps, greeter.anyone_present), daemon=True, name="look-around"
+        ).start()
 
     def poll_stop_event() -> None:
         """Poll the stop event to allow graceful shutdown.

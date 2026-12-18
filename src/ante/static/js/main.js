@@ -7,9 +7,11 @@ import {
   mountPersonalityBadge,
   showPersonalityBadge,
 } from "./personality-badge.js";
+import { getControls, getStatus, saveControls, untilReady } from "./api.js";
 import { $ } from "./ui.js";
 import { mountHomeView } from "./views/home.js";
 import { mountTalkView } from "./views/talk.js";
+import { mountPeopleView } from "./views/people.js";
 import { mountSettingsView } from "./views/settings.js";
 import { mountToolsView } from "./views/tools.js";
 
@@ -19,7 +21,7 @@ const SETTINGS_RETURN_KEY = "settings-return-route";
 function readSettingsReturn() {
   try {
     const route = sessionStorage.getItem(SETTINGS_RETURN_KEY) || "";
-    return [ROUTES.TALK, ROUTES.PERSONALITIES, ROUTES.TOOLS].includes(route.split("?")[0])
+    return [ROUTES.TALK, ROUTES.PERSONALITIES, ROUTES.PEOPLE, ROUTES.TOOLS].includes(route.split("?")[0])
       ? route
       : ROUTES.TALK;
   } catch {
@@ -43,6 +45,28 @@ function applyEmbeddedTheme() {
   document.documentElement.style.colorScheme = theme;
 }
 
+/** Say where the thinking really happens. */
+async function showBackendLabel() {
+  const label = $('[data-component="backend-label"]');
+  if (!label) return;
+  try {
+    const { hf_connection_mode: mode } = await untilReady(getStatus, new AbortController().signal);
+    label.textContent = mode === "local" ? "Thinking on 0G" : "Thinking on Hugging Face";
+  } catch {
+    // The settings page reports connection problems.
+  }
+}
+
+/** The robot's own clock runs on UTC, so reminders need the time zone of whoever opens the app first. */
+async function shareTimezone() {
+  try {
+    const { timezone } = await untilReady(getControls, new AbortController().signal);
+    if (!timezone) await saveControls({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  } catch (error) {
+    console.warn("Could not set the robot's time zone", error);
+  }
+}
+
 function boot() {
   applyEmbeddedTheme();
 
@@ -56,6 +80,7 @@ function boot() {
     {
       [ROUTES.TALK]: (ctx) => mountTalkView(ctx),
       [ROUTES.PERSONALITIES]: (ctx) => mountHomeView({ ...ctx, navigate: router.navigate }),
+      [ROUTES.PEOPLE]: (ctx) => mountPeopleView(ctx),
       [ROUTES.SETTINGS]: (ctx) => mountSettingsView(ctx),
       [ROUTES.TOOLS]: (ctx) => mountToolsView(ctx),
     },
@@ -71,6 +96,8 @@ function boot() {
       router.navigate(ROUTES.TOOLS);
     });
   }
+  const people = $('[data-action="open-people"]');
+  if (people) people.addEventListener("click", () => router.navigate(ROUTES.PEOPLE));
   const gear = $('[data-action="open-settings"]');
   if (gear) {
     gear.addEventListener("click", () => {
@@ -126,6 +153,12 @@ function boot() {
       if (onTools) tools.setAttribute("aria-current", "page");
       else tools.removeAttribute("aria-current");
     }
+    if (people) {
+      const onPeople = routeName === ROUTES.PEOPLE;
+      people.classList.toggle("is-active", onPeople);
+      if (onPeople) people.setAttribute("aria-current", "page");
+      else people.removeAttribute("aria-current");
+    }
     if (gear) {
       const onSettings = routeName === ROUTES.SETTINGS;
       gear.classList.toggle("is-active", onSettings);
@@ -137,6 +170,7 @@ function boot() {
       if (routeName === ROUTES.SETTINGS) {
         const returnName = settingsReturn.split("?")[0];
         if (returnName === ROUTES.PERSONALITIES) backLabel = "Back to personalities";
+        if (returnName === ROUTES.PEOPLE) backLabel = "Back to people";
         if (returnName === ROUTES.TOOLS) backLabel = "Back to tools";
       } else if (
         routeName === ROUTES.TOOLS &&
@@ -150,6 +184,8 @@ function boot() {
     else hidePersonalityBadge();
   }
   router.start();
+  void showBackendLabel();
+  void shareTimezone();
 }
 
 if (document.readyState === "loading") {
