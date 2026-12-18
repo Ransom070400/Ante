@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 
 # "Reachy" comes back from transcription as Richie, Riachi, Reagi and so on.
-ROBOT_NAME = re.compile(r"\br[ie]+a?t?(?:ch|sh|g)(?:y|i|ie|ey|ee)\b", re.IGNORECASE)
+ROBOT_NAME = re.compile(r"\br[iíe]+a?(?:tsch|t?(?:ch|sh|g))(?:y|i|ie|ey|ee)\b", re.IGNORECASE)
 FOLLOW_UP_S = 15.0
 
 
