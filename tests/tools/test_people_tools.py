@@ -42,7 +42,7 @@ async def test_tools_degrade_without_cheta(tool: Any, kwargs: dict[str, Any]) ->
 async def test_who_is_here_names_the_person_at_once() -> None:
     """Only the name comes back: a confidence number makes the model voice doubt."""
     identity = MagicMock()
-    identity.who_is_here.return_value = ALICE
+    identity.people_here.return_value = [ALICE]
 
     result = await WhoIsHere()(_deps(identity))
 
@@ -66,7 +66,7 @@ async def test_who_is_here_asks_for_a_head_turn_only_to_protect_facts(
 ) -> None:
     """Nothing to protect, or a head turn already seen, means no request; a missed one shares nothing."""
     identity = MagicMock()
-    identity.who_is_here.return_value = ALICE
+    identity.people_here.return_value = [ALICE]
     identity.recall.return_value = [SimpleNamespace(text=fact) for fact in facts]
     identity.verify_live.side_effect = lambda person, timeout_s=15.0: already_live if timeout_s == 0 else turns_head
     deps = _deps(identity)
@@ -83,10 +83,22 @@ async def test_who_is_here_asks_for_a_head_turn_only_to_protect_facts(
 
 
 @pytest.mark.asyncio
+async def test_who_is_here_names_everyone_but_shares_no_facts_in_company() -> None:
+    """With two people in view nobody hears what is saved about the other."""
+    identity = MagicMock()
+    identity.people_here.return_value = [ALICE, SimpleNamespace(id="p2", name="Bob")]
+
+    result = await WhoIsHere()(_deps(identity), share_private_facts=True)
+
+    assert result["names"] == ["Alice", "Bob"]
+    identity.recall.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_who_is_here_reports_an_unknown_face() -> None:
     """Nobody recognised is a normal result, not an error."""
     identity = MagicMock()
-    identity.who_is_here.return_value = None
+    identity.people_here.return_value = []
 
     assert await WhoIsHere()(_deps(identity)) == {"recognized": False}
 
@@ -113,15 +125,16 @@ async def test_enroll_person_enrolls_by_face_only() -> None:
 
     assert result == {"enrolled": "Alice"}
     identity.enroll.assert_called_once_with("Alice", consent=True, voice=False)
+    identity.start.assert_called_once_with()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("visible", "expected"), [(ALICE, "already_enrolled"), (None, "error")])
+@pytest.mark.parametrize(("visible", "expected"), [([ALICE], "already_enrolled"), ([], "error")])
 async def test_enroll_person_never_saves_a_second_person_under_one_name(visible: Any, expected: str) -> None:
     """Asking again is harmless, and two people cannot share a name that the other tools look up."""
     identity = MagicMock()
     identity.store.find_by_name.return_value = [ALICE]
-    identity.who_is_here.return_value = visible
+    identity.people_here.return_value = visible
 
     result = await EnrollPerson()(_deps(identity), name="Alice", consent=True)
 

@@ -90,38 +90,42 @@ class PersonGreeter:
         identity: Identity,
         say: Callable[[str], bool],
         note: Callable[[str], bool],
+        offers_dir: Path,
         absence_s: float = GREET_AFTER_ABSENCE_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Register for arrivals.
 
         ``say`` speaks and ``note`` informs the model silently; both return False when they could not.
+        ``offers_dir`` records who was already offered to have something remembered.
         """
         self._identity = identity
         self._say = say
         self._note = note
+        self._offers_dir = offers_dir
         self._absence_s = absence_s
         self._clock = clock
         self._last_left: dict[str, float] = {}
-        self._noted_id: str | None = None
-        self._gone_timer: threading.Timer | None = None
+        self._present: dict[str, str] = {}
+        self._gone_timers: dict[str, threading.Timer] = {}
         identity.on_person_arrived(self.on_arrived)
         identity.on_person_left(self.on_left)
 
     def on_left(self, person: Person) -> None:
         """Note when ``person`` went out of view, and have the model forget them unless they soon return."""
         self._last_left[person.id] = self._clock()
-        self._gone_timer = threading.Timer(self._absence_s, self.on_gone, [person])
-        self._gone_timer.daemon = True
-        self._gone_timer.start()
+        timer = threading.Timer(self._absence_s, self.on_gone, [person])
+        timer.daemon = True
+        self._gone_timers[person.id] = timer
+        timer.start()
 
     def on_gone(self, person: Person) -> None:
         """Tell the model that ``person`` has left, so it does not use their name for someone else."""
-        if self._noted_id == person.id and self._note(
-            f"[Camera note, not spoken by anyone: {person.name} is no longer in view. Do not reply to this note. "
-            f"Do not assume whoever speaks next is {person.name}.]"
-        ):
-            self._noted_id = None
+        if self._present.pop(person.id, None) is not None:
+            self._tell(
+                f"{person.name} is no longer in view. {self._describe_present()}"
+                f"Do not assume whoever speaks next is {person.name}."
+            )
 
     def on_arrived(self, person: Person) -> None:
         """Tell the model ``person`` is here and greet them, unless they were only briefly out of view.
@@ -129,15 +133,13 @@ class PersonGreeter:
         When a conversation is under way the greeting is skipped and their name comes up in the next reply.
         Nothing remembered about them is mentioned: a photo can trigger this.
         """
-        if self._gone_timer is not None:
-            self._gone_timer.cancel()
-        if self._noted_id != person.id and self._note(
-            f"[Camera note, not spoken by anyone: {person.name} is now in front of you, recognised with certainty. "
-            f"Do not reply to this note. Address {person.name} by name in your next reply, then now and then where "
-            "it feels natural.]"
-        ):
-            self._noted_id = person.id
+        if timer := self._gone_timers.pop(person.id, None):
+            timer.cancel()
+        if person.id not in self._present:
+            self._present[person.id] = person.name
+            self._tell(self._describe_present() + self._offer_to_remember(person))
             logger.info("Recognised %s", person.name)
+
         left_at = self._last_left.get(person.id)
         if left_at is not None and self._clock() - left_at < self._absence_s:
             return
@@ -145,3 +147,33 @@ class PersonGreeter:
             f"{person.name} has just walked up. Greet them by name in one short sentence. Do not call a tool."
         ):
             logger.info("Greeted %s", person.name)
+
+    def _tell(self, text: str) -> None:
+        if not self._note(f"[Camera note, not spoken by anyone. Do not reply to this note. {text.strip()}]"):
+            logger.warning("Could not tell the model who is here")
+
+    def _describe_present(self) -> str:
+        names = list(self._present.values())
+        if not names:
+            return ""
+        if len(names) == 1:
+            return (
+                f"{names[0]} is now in front of you, recognised with certainty. Address {names[0]} by name in your "
+                "next reply, then now and then where it feels natural. "
+            )
+        everyone = f"{', '.join(names[:-1])} and {names[-1]}"
+        return (
+            f"{everyone} are in front of you together, recognised with certainty. You cannot tell which of them is "
+            "speaking, so greet them together and do not call the speaker by one name unless they say who they are. "
+        )
+
+    def _offer_to_remember(self, person: Person) -> str:
+        """Ask once per person, ever, and only if nothing is saved about them."""
+        offered = self._offers_dir / f"offered-{person.id}"
+        if offered.exists() or self._identity.store.list_memories(person.id):
+            return ""
+        offered.touch()
+        return (
+            f"You have nothing saved about {person.name}. Once, at a relaxed moment in the conversation, offer to "
+            "remember something about them, such as their birthday or favourite music, and save it only if they tell you. "
+        )

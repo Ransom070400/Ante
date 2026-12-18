@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Any
 
+from ante.config import greet_people_enabled
 from ante.tools.core_tools import Tool, ToolDependencies
 
 
@@ -49,11 +50,13 @@ class EnrollPerson(Tool):
         try:
             namesakes = {known.id for known in identity.store.find_by_name(name.strip())}
             if namesakes:
-                visible = await asyncio.to_thread(identity.who_is_here)
-                if visible is not None and visible.id in namesakes:
-                    return {"already_enrolled": visible.name}
+                for visible in await asyncio.to_thread(identity.people_here):
+                    if visible.id in namesakes:
+                        return {"already_enrolled": visible.name}
                 return {"error": f'another face is already saved as "{name.strip()}"; ask for a different name to use'}
             person = await asyncio.to_thread(lambda: identity.enroll(name, consent=True, voice=False))
+            if greet_people_enabled():
+                identity.start()  # not running until somebody is enrolled
         except Exception as exc:
             logger.warning("enroll_person failed: %s", exc)
             return {"error": f"enrollment failed: {type(exc).__name__}: {exc}"}

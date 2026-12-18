@@ -19,8 +19,9 @@ class WhoIsHere(Tool):
         "Look through the camera and recognise who is in front of the robot by their face. Returns their name within "
         "a second or two. A returned name is certain: say it warmly and with confidence, never express doubt and never "
         "ask them to turn their head. Use this when the user asks who someone is, whether you know or remember them, "
-        "or whether their face is saved. Look again each time you are asked; someone else may be there now. Returns "
-        "recognized false when nobody enrolled is in view."
+        "or whether their face is saved. Look again each time you are asked; someone else may be there now. With "
+        "several people in view it returns all their names, nearest first. Returns recognized false when nobody "
+        "enrolled is in view."
     )
     parameters_schema = {
         "type": "object",
@@ -51,10 +52,18 @@ class WhoIsHere(Tool):
         query = topic.strip() if isinstance(topic, str) and topic.strip() else "what do they like or care about"
         identity = deps.identity
         try:
-            person = await asyncio.to_thread(identity.who_is_here)
-            if person is None:
+            people = await asyncio.to_thread(identity.people_here)
+            if not people:
                 logger.info("Tool call: who_is_here nobody recognised")
                 return {"recognized": False}
+            if len(people) > 1:
+                names = [person.name for person in people]
+                logger.info("Tool call: who_is_here recognised=%s", ", ".join(names))
+                several: dict[str, Any] = {"recognized": True, "names": names}
+                if kwargs.get("share_private_facts") is True:
+                    several["private_facts"] = "Only shared with one person at a time. Say so."
+                return several
+            person = people[0]
             result: dict[str, Any] = {"recognized": True, "name": person.name}
             if kwargs.get("share_private_facts") is True:
                 facts = await asyncio.to_thread(identity.recall, person, query, RECALL_LIMIT)

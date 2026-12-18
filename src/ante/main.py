@@ -146,7 +146,8 @@ def run(
         resolve_app_timeout_minutes,
         refresh_runtime_config_from_env,
     )
-    from ante.people import PersonGreeter, create_identity
+    from ante.memory import memory_path_for_instance
+    from ante.people import PEOPLE_DIRNAME, PersonGreeter, create_identity
     from ante.startup_settings import (
         StartupSettings,
         load_startup_settings_into_runtime,
@@ -353,9 +354,15 @@ def run(
     if deps.camera_enabled:
         deps.identity = create_identity(robot, instance_path, stream_manager.say_now)
     if deps.identity is not None and greet_people_enabled():
-        PersonGreeter(deps.identity, stream_manager.say_when_quiet, stream_manager.note_presence)
-        deps.identity.start()
-        logger.info("Greeting enrolled people when they arrive")
+        PersonGreeter(
+            deps.identity,
+            stream_manager.say_when_quiet,
+            stream_manager.note_presence,
+            memory_path_for_instance(instance_path).parent / PEOPLE_DIRNAME,
+        )
+        if deps.identity.store.list_people():
+            deps.identity.start()
+            logger.info("Greeting enrolled people when they arrive")
 
     # Each async service → its own thread/loop
     movement_manager.start()
