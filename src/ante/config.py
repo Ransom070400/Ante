@@ -3,6 +3,10 @@ import re
 import sys
 import logging
 from pathlib import Path
+from datetime import time as clock_time
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import lru_cache
 from dataclasses import dataclass
 from urllib.parse import urlsplit, parse_qsl, urlunsplit
 from importlib.resources import files
@@ -137,6 +141,38 @@ def _env_flag(name: str, default: bool = False) -> bool:
 
 GREET_PEOPLE_ENV = "ANTE_GREET_PEOPLE"
 ONLY_WHEN_ADDRESSED_ENV = "ANTE_ONLY_WHEN_ADDRESSED"
+QUIET_HOURS_ENV = "ANTE_QUIET_HOURS"
+TIMEZONE_ENV = "ANTE_TIMEZONE"
+
+
+def local_now() -> datetime:
+    """Return the current time where the robot is; its own clock usually runs on UTC."""
+    name = os.getenv(TIMEZONE_ENV, "").strip()
+    try:
+        return datetime.now(ZoneInfo(name)) if name else datetime.now().astimezone()
+    except (ValueError, OSError, ZoneInfoNotFoundError):
+        return datetime.now().astimezone()
+
+
+def parse_quiet_hours(value: str) -> tuple[clock_time, clock_time] | None:
+    """Parse "22:00-07:00"; None when no quiet hours are set. Raise ValueError for anything else."""
+    if value.strip().lower() in {"", "off"}:
+        return None
+    start, end = value.split("-")
+    return clock_time.fromisoformat(start.strip()), clock_time.fromisoformat(end.strip())
+
+
+def in_quiet_hours() -> bool:
+    """Return whether the robot should not start talking to people by itself right now."""
+    try:
+        hours = parse_quiet_hours(os.getenv(QUIET_HOURS_ENV, ""))
+    except ValueError:
+        return False
+    if hours is None:
+        return False
+    start, end = hours
+    now = local_now().time()
+    return start <= now < end if start <= end else now >= start or now < end
 
 
 def greet_people_enabled() -> bool:
@@ -160,7 +196,11 @@ DEFAULT_APP_TIMEOUT_MINUTES = 15.0
 
 def resolve_app_timeout_minutes() -> float | None:
     """Read the app inactivity timeout (minutes) from the environment; None means disabled."""
-    raw_value = os.getenv(APP_TIMEOUT_MINUTES_ENV, "").strip()
+    return _parse_timeout_minutes(os.getenv(APP_TIMEOUT_MINUTES_ENV, "").strip())
+
+
+@lru_cache(maxsize=1)  # read every second, so that an invalid value is only logged once
+def _parse_timeout_minutes(raw_value: str) -> float | None:
     if not raw_value:
         return DEFAULT_APP_TIMEOUT_MINUTES
     try:
