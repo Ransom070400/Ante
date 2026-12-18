@@ -13,8 +13,8 @@
         <div class="pill">Reachy Mini App</div>
         <h1>Ante</h1>
         <p class="subtitle">
-          Ask it anything, out loud. The model doing the thinking runs on the 0G Compute
-          Network — a decentralised inference network, not one company's data centre.
+          Ask it anything, out loud. It remembers the people who ask it to, and the model doing
+          the thinking can run on the 0G Compute Network, a decentralised inference network.
         </p>
       </header>
 
@@ -22,14 +22,14 @@
         <div class="panel-heading">
           <div>
             <p class="eyebrow">Read this first</p>
-            <h2>You need your own 0G account</h2>
+            <h2>Two ways to run it</h2>
           </div>
         </div>
         <p class="muted">
-          Ante has no hosted service behind it and no shared API key. Its hearing and its
-          thinking are paid for per request from <strong>your own 0G wallet</strong>, so
-          installing the app is not enough by itself. Without a funded account, Ante will
-          hear you and then decline to answer with <code>insufficient balance</code>.
+          Installed from the app store, Ante works straight away using the hosted Hugging Face
+          speech service. To run it on 0G instead, you need your own 0G account: its hearing and
+          thinking are then paid for per request from <strong>your own 0G wallet</strong>, and
+          without a funded account it declines to answer with <code>insufficient balance</code>.
         </p>
         <pre><code>npm i -g @0glabs/0g-serving-broker
 0g-compute-cli login
@@ -55,7 +55,7 @@
           </div>
         </div>
         <p class="muted">
-          Install from the Reachy Mini app store, or run it locally. Ante needs two
+          Install from the Reachy Mini app store, or run it locally on 0G, which needs two
           processes: the 0G speech backend, and the app itself.
         </p>
         <pre><code>uv sync

@@ -5,7 +5,7 @@ colorFrom: purple
 colorTo: gray
 sdk: static
 pinned: false
-short_description: Ask it anything out loud. Its mind runs on 0G Compute.
+short_description: Ask it anything out loud. Its mind can run on 0G Compute.
 tags:
   - reachy_mini
   - reachy_mini_python_app
@@ -13,23 +13,26 @@ tags:
 
 # Ante
 
-A Reachy Mini you can ask anything. You talk, it answers out loud — and the model doing
-the thinking runs on the **0G Compute Network**, a decentralised inference network,
-rather than in any one company's data centre.
+A Reachy Mini you can ask anything. You talk, it answers out loud, it knows the people who
+asked to be remembered, and the model doing the thinking can run on the **0G Compute
+Network**, a decentralised inference network, rather than in any one company's data centre.
 
 Forked from the Reachy Mini conversation app. The conversation loop, tool system,
 movement manager, personality system and the web UI's views are all inherited unchanged;
 what is new here is the speech backend, and the shell and stylesheet those views mount
 into.
 
-> ### Before you install: you need your own 0G account
+> ### Two ways to run it
 >
-> Ante does not call a hosted service with a shared key. Both its hearing and its
-> thinking are paid for **per request from your own 0G wallet**, so installing the app
-> is not enough on its own — without your own funded account Ante will hear you and then
-> refuse to answer, with `insufficient balance`.
+> **Installed from the app store, Ante works straight away** using the hosted Hugging Face
+> speech service: what it hears is sent there to be understood and answered.
 >
-> You need three things:
+> **To run it on 0G instead, you need your own 0G account.** Set
+> `HF_REALTIME_CONNECTION_MODE=local`, as `.env.example` does. Both its hearing and its
+> thinking are then paid for **per request from your own 0G wallet**. Without a funded
+> account Ante will hear you and then refuse to answer, with `insufficient balance`.
+>
+> For 0G you need three things:
 >
 > 1. The 0G CLI, logged in: `npm i -g @0glabs/0g-serving-broker && 0g-compute-cli login`
 > 2. Funds moved from your wallet into the compute ledger: `0g-compute-cli deposit --amount 4`
@@ -132,17 +135,27 @@ Ante says a recognised person's name at once, so a photo of them can trigger it 
 sharing facts it has saved about them, it asks them once to turn their head. The name, and those
 facts once shared, are sent to whichever language model is configured so it can talk about them.
 
-cheta is installed with Ante. Download its two face models once (39 MB):
+Several people can be in view at once. Ante then greets them together and does not guess who is
+speaking, and it shares saved facts only with someone who is alone with it. The first time it meets
+someone it has nothing saved about, it offers once to remember something.
 
-```bash
-python -m cheta.models face
-```
+cheta is installed with Ante, and downloads its two face models (39 MB) the first time it needs them.
 
 The tools are `who_is_here`, `enroll_person`, `remember_about_person` and
 `forget_person`, enabled in every bundled profile; add them to a custom profile's
 `default_tools` to use them there. Data lives in `people/` next to the app's
 memory file. Recognition is by face only, because the conversation loop owns the
 microphone, and it needs the camera (`--no-camera` disables it).
+
+## Getting its attention
+
+Say "Reachy" to start talking to it. It then keeps listening, without its name, until nobody has said
+anything for 15 seconds. If someone it knows is alone in front of it and looking at it, they do not
+need to say its name at all. Anything else it overhears goes unanswered and is dropped from the
+conversation, although the speech service still has to hear it to tell. Set
+`ANTE_ONLY_WHEN_ADDRESSED=false` to have it answer everything. On 0G, use `--push-to-talk` instead.
+
+After 15 minutes without a conversation it goes to sleep, which turns the camera and microphone off.
 
 ## Waking it by rubbing its head
 
@@ -186,10 +199,12 @@ set off by a television in the background. Reading one REST value cannot.
 
 | Variable | Meaning |
 |---|---|
-| `HF_REALTIME_CONNECTION_MODE` | Must be `local` so the app uses this backend |
+| `HF_REALTIME_CONNECTION_MODE` | `local` uses the 0G backend. `deployed`, the default without a `.env`, uses the hosted Hugging Face speech service |
 | `HF_REALTIME_WS_URL` | Where `ante-0g-server` is listening |
 | `REACHY_MINI_CUSTOM_PROFILE` | Ante's personality, from `profiles/` |
-| `ANTE_GREET_PEOPLE` | `true` makes Ante recognise enrolled people in the background. It greets them by name when they walk up or come back after 30 seconds, or uses their name in its next reply when a conversation is under way. Keeps face recognition running, so it is off by default |
+| `ANTE_GREET_PEOPLE` | Recognise enrolled people in the background (default `true`). It greets them by name when they walk up or come back after 30 seconds, or uses their name in its next reply when a conversation is under way. Face recognition only runs once somebody is enrolled |
+| `ANTE_ONLY_WHEN_ADDRESSED` | Answer only when spoken to (default `true`). Has no effect on the 0G backend |
+| `REACHY_MINI_APP_TIMEOUT_MINUTES` | Go to sleep after this many minutes without a conversation (default 15, `0` never) |
 | `ANTE_PIPER_VOICE` | Piper `.onnx` voice file. Without it, the server falls back to macOS `say` for laptop development |
 
 ## Known characteristics
