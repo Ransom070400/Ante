@@ -57,6 +57,8 @@ class EnrollPerson(Tool):
             person = await asyncio.to_thread(lambda: identity.enroll(name, consent=True, voice=False))
             if greet_people_enabled():
                 identity.start()  # not running until somebody is enrolled
+            if deps.refresh_instructions is not None:
+                deps.refresh_instructions()
         except Exception as exc:
             logger.warning("enroll_person failed: %s", exc)
             return {"error": f"enrollment failed: {type(exc).__name__}: {exc}"}

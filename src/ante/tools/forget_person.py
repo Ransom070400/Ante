@@ -2,7 +2,9 @@ import asyncio
 import logging
 from typing import Any
 
-from ante.people import find_person
+from ante.memory import memory_path_for_instance
+from ante.people import PEOPLE_DIRNAME, find_person, forget_completely
+from ante.errands import errands_for_instance
 from ante.tools.core_tools import Tool, ToolDependencies
 
 
@@ -41,7 +43,15 @@ class ForgetPerson(Tool):
         identity = deps.identity
         try:
             person = find_person(identity, name)
-            await asyncio.to_thread(identity.forget, person)
+            await asyncio.to_thread(
+                forget_completely,
+                identity,
+                person,
+                errands_for_instance(deps.instance_path),
+                memory_path_for_instance(deps.instance_path).parent / PEOPLE_DIRNAME,
+            )
+            if deps.refresh_instructions is not None:
+                deps.refresh_instructions()
         except LookupError as exc:
             return {"error": str(exc)}
         except Exception as exc:

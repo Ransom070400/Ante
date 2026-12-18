@@ -189,6 +189,18 @@ def forget_memory_fact(
         return ForgetMemoryResult(removed=removed, candidates=candidates)
 
 
+def replace_memory_fact(instance_path: str | Path | None, fact_id: str, text: str) -> None:
+    """Change the fact with this id, or delete it when ``text`` is empty."""
+    path = memory_path_for_instance(instance_path)
+    normalized = normalize_memory_text(text)
+    with _STORE_LOCK:
+        facts = [
+            fact if fact.id != fact_id else MemoryFact(id=fact.id, text=normalized, created_at=fact.created_at)
+            for fact in _read_memory_file(path)
+        ]
+        _write_memory_file(path, [fact for fact in facts if fact.text])
+
+
 def clear_memory_facts(instance_path: str | Path | None = None) -> None:
     """Remove all stored memory facts."""
     path = memory_path_for_instance(instance_path)

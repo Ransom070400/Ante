@@ -15,7 +15,9 @@ from numpy.typing import NDArray
 from cheta.liveness import CHALLENGE
 
 from reachy_mini import ReachyMini
+from ante.config import local_now, in_quiet_hours
 from ante.memory import memory_path_for_instance
+from ante.errands import Errand, ErrandStore, is_birthday
 
 
 logger = logging.getLogger(__name__)
@@ -82,6 +84,17 @@ def find_person(identity: Identity, name: str) -> Person:
     return matches[0]
 
 
+def forget_completely(identity: Identity, person: Person, errands: ErrandStore, people_dir: Path) -> None:
+    """Delete ``person`` with everything remembered about them and every message and reminder for them."""
+    identity.forget(person)
+    name = person.name.lower()
+    errands.remove(
+        *(e.id for e in errands.all() if e.person_id == person.id or (e.name or "").strip().lower() == name)
+    )
+    for marker in people_dir.glob(f"*-{person.id}"):
+        marker.unlink()
+
+
 class PersonGreeter:
     """Has the robot greet enrolled people by name when they walk up, and know who it is talking to."""
 
@@ -90,23 +103,25 @@ class PersonGreeter:
         identity: Identity,
         say: Callable[[str], bool],
         note: Callable[[str], bool],
-        offers_dir: Path,
+        people_dir: Path,
+        errands: ErrandStore,
         absence_s: float = GREET_AFTER_ABSENCE_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Register for arrivals.
 
         ``say`` speaks and ``note`` informs the model silently; both return False when they could not.
-        ``offers_dir`` records who was already offered to have something remembered.
+        ``people_dir`` records who was offered to have something remembered and who was wished a happy birthday.
         """
         self._identity = identity
         self._say = say
         self._note = note
-        self._offers_dir = offers_dir
+        self._people_dir = people_dir
+        self._errands = errands
         self._absence_s = absence_s
         self._clock = clock
         self._last_left: dict[str, float] = {}
-        self._present: dict[str, str] = {}
+        self._present: dict[str, Person] = {}
         self._gone_timers: dict[str, threading.Timer] = {}
         identity.on_person_arrived(self.on_arrived)
         identity.on_person_left(self.on_left)
@@ -136,24 +151,65 @@ class PersonGreeter:
         if timer := self._gone_timers.pop(person.id, None):
             timer.cancel()
         if person.id not in self._present:
-            self._present[person.id] = person.name
+            self._present[person.id] = person
             self._tell(self._describe_present() + self._offer_to_remember(person))
             logger.info("Recognised %s", person.name)
 
         left_at = self._last_left.get(person.id)
         if left_at is not None and self._clock() - left_at < self._absence_s:
             return
-        if self._say(
-            f"{person.name} has just walked up. Greet them by name in one short sentence. Do not call a tool."
-        ):
+        if self._speak_to(person, f"{person.name} has just walked up. Greet them by name in one short sentence."):
             logger.info("Greeted %s", person.name)
+
+    def anyone_present(self) -> bool:
+        """Return whether someone enrolled is in view."""
+        return bool(self._present)
+
+    def pass_on(self) -> None:
+        """Say what is still waiting for the people in view, for when they could not be greeted with it."""
+        for person in list(self._present.values()):
+            if self._messages(person) or self._is_unwished_birthday(person):
+                self._speak_to(person, f"You have something to say to {person.name}. Address them by name.")
+
+    def _speak_to(self, person: Person, opening: str) -> bool:
+        """Say ``opening`` with any messages and birthday wishes, unless it is quiet hours or a bad moment."""
+        if in_quiet_hours():
+            return False
+        messages = self._messages(person)
+        birthday = self._is_unwished_birthday(person)
+        parts = [opening]
+        if birthday:
+            parts.append("It is their birthday today: wish them a happy birthday.")
+        for message in messages:
+            parts.append(f'Pass on this message from {message.sender or "someone"}: "{message.text}".')
+        if not self._say(" ".join([*parts, "Do not call a tool."])):
+            return False
+        if messages:
+            self._errands.remove(*(message.id for message in messages))
+            logger.info("Passed on %d message(s)", len(messages))
+        if birthday:
+            self._wish_marker(person).write_text(local_now().date().isoformat(), encoding="utf-8")
+        return True
+
+    def _messages(self, person: Person) -> list[Errand]:
+        return [errand for errand in self._errands.all() if errand.person_id == person.id]
+
+    def _wish_marker(self, person: Person) -> Path:
+        return self._people_dir / f"wished-{person.id}"
+
+    def _is_unwished_birthday(self, person: Person) -> bool:
+        now = local_now()
+        if not any(is_birthday(fact.text, now) for fact in self._identity.store.list_memories(person.id)):
+            return False
+        marker = self._wish_marker(person)
+        return not marker.exists() or marker.read_text(encoding="utf-8") != now.date().isoformat()
 
     def _tell(self, text: str) -> None:
         if not self._note(f"[Camera note, not spoken by anyone. Do not reply to this note. {text.strip()}]"):
             logger.warning("Could not tell the model who is here")
 
     def _describe_present(self) -> str:
-        names = list(self._present.values())
+        names = [person.name for person in self._present.values()]
         if not names:
             return ""
         if len(names) == 1:
@@ -169,7 +225,7 @@ class PersonGreeter:
 
     def _offer_to_remember(self, person: Person) -> str:
         """Ask once per person, ever, and only if nothing is saved about them."""
-        offered = self._offers_dir / f"offered-{person.id}"
+        offered = self._people_dir / f"offered-{person.id}"
         if offered.exists() or self._identity.store.list_memories(person.id):
             return ""
         offered.touch()

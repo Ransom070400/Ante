@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from pathlib import Path
+from datetime import datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +10,15 @@ from cheta.storage import Store
 from cheta.liveness import CHALLENGE
 from cryptography.fernet import Fernet
 
-from ante.people import HEAD_TURN_REQUEST, PersonGreeter, KeywordEmbedder, find_person, create_identity
+from ante.people import (
+    HEAD_TURN_REQUEST,
+    PersonGreeter,
+    KeywordEmbedder,
+    find_person,
+    create_identity,
+    forget_completely,
+)
+from ante.errands import ErrandStore
 
 
 def _identity_with(*people: SimpleNamespace) -> MagicMock:
@@ -36,7 +45,10 @@ def _greeter(now: list[float], offers_dir: Path) -> tuple[PersonGreeter, MagicMo
     identity.store.list_memories.return_value = []
     say = MagicMock(return_value=True)
     note = MagicMock(return_value=True)
-    return PersonGreeter(identity, say, note, offers_dir, absence_s=30.0, clock=lambda: now[0]), identity, say, note
+    greeter = PersonGreeter(
+        identity, say, note, offers_dir, ErrandStore(offers_dir / "errands.json"), absence_s=30.0, clock=lambda: now[0]
+    )
+    return greeter, identity, say, note
 
 
 def test_greeter_greets_by_name_without_sharing_memories(tmp_path: Path) -> None:
@@ -110,7 +122,7 @@ def test_offer_to_remember_something_is_made_once_and_only_without_saved_facts(t
         assert ("nothing saved about Alice" in note.call_args.args[0]) is expected
 
     greeter, identity, _, note = _greeter([0.0], tmp_path)
-    identity.store.list_memories.return_value = ["Likes tea"]
+    identity.store.list_memories.return_value = [SimpleNamespace(text="Likes tea")]
     greeter.on_arrived(bob)
     assert "nothing saved" not in note.call_args.args[0]
 
@@ -141,3 +153,75 @@ def test_keyword_embedder_ranks_shared_words_first_then_newest(tmp_path: Path) -
     found = store.search_memories(alice.id, embedder.embed_query("cello lessons"), 3)
 
     assert [memory.text for memory in found] == ["Is learning the cello", "Works nights", "Has a dog named Rex"]
+
+
+ALICE = SimpleNamespace(id="p1", name="Alice")
+
+
+def test_messages_are_passed_on_once_even_if_the_greeting_failed(tmp_path: Path) -> None:
+    """A message waits for a good moment, reaches only its person, and is then gone."""
+    greeter, _, say, _ = _greeter([0.0], tmp_path)
+    errands = ErrandStore(tmp_path / "errands.json")
+    errands.add("Dinner is ready", person_id="p1", name="Alice", sender="Bob")
+    greeter.on_arrived(SimpleNamespace(id="p2", name="Carol"))
+    assert "Dinner" not in say.call_args.args[0]
+
+    say.return_value = False
+    greeter.on_arrived(ALICE)
+    assert len(errands.all()) == 1
+    say.return_value = True
+    greeter.pass_on()
+    assert 'message from Bob: "Dinner is ready"' in say.call_args.args[0]
+
+    say.reset_mock()
+    greeter.pass_on()
+    say.assert_not_called()
+
+
+def test_quiet_hours_keep_the_robot_from_speaking_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nobody is greeted and messages wait, but the model still learns who is here."""
+    monkeypatch.setattr("ante.people.in_quiet_hours", lambda: True)
+    greeter, _, say, note = _greeter([0.0], tmp_path)
+    errands = ErrandStore(tmp_path / "errands.json")
+    errands.add("Dinner is ready", person_id="p1", name="Alice")
+
+    greeter.on_arrived(ALICE)
+    greeter.pass_on()
+
+    say.assert_not_called()
+    note.assert_called_once()
+    assert len(errands.all()) == 1
+
+
+def test_birthday_is_wished_once_that_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wish survives a restart as already made, and comes back next year."""
+    today = datetime(2026, 5, 12, 9)
+    monkeypatch.setattr("ante.people.local_now", lambda: today)
+    wishes = []
+    for _ in range(2):  # two runs of the app
+        greeter, identity, say, _ = _greeter([0.0], tmp_path)
+        identity.store.list_memories.return_value = [SimpleNamespace(text="Birthday: 12 May")]
+        greeter.on_arrived(ALICE)
+        wishes.append("happy birthday" in say.call_args.args[0])
+    assert wishes == [True, False]
+
+    today = datetime(2027, 5, 12, 9)
+    greeter.pass_on()
+    assert "happy birthday" in say.call_args.args[0]
+
+
+def test_forgetting_someone_leaves_nothing_about_them(tmp_path: Path) -> None:
+    """Messages and markers go too, and other people's stay."""
+    identity = MagicMock()
+    errands = ErrandStore(tmp_path / "errands.json")
+    errands.add("Hi", person_id="p1")
+    errands.add("Stretch", due_at=1.0, name="alice")
+    errands.add("Hello", person_id="p2")
+    for marker in ("offered-p1", "wished-p1", "offered-p2"):
+        (tmp_path / marker).touch()
+
+    forget_completely(identity, ALICE, errands, tmp_path)
+
+    identity.forget.assert_called_once_with(ALICE)
+    assert [errand.person_id for errand in errands.all()] == ["p2"]
+    assert [path.name for path in tmp_path.glob("*-p*")] == ["offered-p2"]

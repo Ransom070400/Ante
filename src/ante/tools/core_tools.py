@@ -48,6 +48,7 @@ class ToolDependencies:
     go_to_sleep: Callable[[], dict[str, Any]] | None = None
     identity: Identity | None = None
     say: Callable[[str], bool] | None = None
+    refresh_instructions: Callable[[], bool] | None = None  # after a change to who or what is remembered
 
 
 class ToolSpec(TypedDict):
