@@ -67,7 +67,7 @@ logger = logging.getLogger(__name__)
 
 _RESPONSE_DONE_TIMEOUT: Final[float] = 30.0
 _RESPONSE_REJECTION_RETRY_DELAY: Final[float] = 0.5
-_GREETING_WAIT_S: Final[float] = 5.0
+_GREETING_WAIT_S: Final[float] = 8.0
 
 
 class InputTranscriptChunksByItem(BaseModel):
@@ -226,11 +226,16 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
             )
         return fallback
 
+    def _instructions(self) -> str:
+        identity = self.deps.identity
+        names = [person.name for person in identity.store.list_people()] if identity is not None else []
+        return get_session_instructions(self.instance_path, names)
+
     def _get_session_config(self, tool_specs: list[ToolSpec]) -> RealtimeSessionCreateRequestParam:
         """Return the Hugging Face OpenAI-compatible session config."""
         return RealtimeSessionCreateRequestParam(
             type="realtime",
-            instructions=get_session_instructions(self.instance_path),
+            instructions=self._instructions(),
             audio=RealtimeAudioConfigParam(
                 input=RealtimeAudioConfigInputParam(
                     # The OpenAI SDK type only includes 24 kHz PCM, but the HF
@@ -307,7 +312,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
         previous_profile = config.REACHY_MINI_CUSTOM_PROFILE
         set_custom_profile(profile)
         try:
-            instructions = get_session_instructions(self.instance_path)
+            instructions = self._instructions()
             voice = self.get_current_voice()
             core_tools.initialize_tools(force=True)
         except Exception as exc:
@@ -461,6 +466,13 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
         )
         self._mark_activity("say")
         await self._safe_response_create()
+
+    async def refresh_instructions(self) -> None:
+        """Give the model its instructions again after a change to who or what is remembered."""
+        if self.connection:
+            await self.connection.session.update(
+                session=RealtimeSessionCreateRequestParam(type="realtime", instructions=self._instructions())
+            )
 
     async def note_presence(self, text: str) -> None:
         """Add ``text`` to the conversation without asking for a reply, and repeat it in every later session."""

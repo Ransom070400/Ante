@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from collections.abc import Sequence
 
 from ante.config import config, get_default_voice, get_language_name
 from ante.memory import format_memory_for_prompt
@@ -35,8 +36,16 @@ def _active_profile() -> ProfileDefinition:
     return read_profile(config.REACHY_MINI_CUSTOM_PROFILE)
 
 
-def get_session_instructions(instance_path: str | Path | None = None) -> str:
-    """Return instructions for the active profile with memory context."""
+def _known_people_rule(names: Sequence[str]) -> str:
+    return (
+        f"## PEOPLE YOU KNOW\nYou have saved the faces of {', '.join(names)}. If someone asks whether you know one of "
+        "them, say yes, and whether you can see them now. Never tell anyone what you remember about somebody else, "
+        "and do not assume that whoever is speaking is one of them."
+    )
+
+
+def get_session_instructions(instance_path: str | Path | None = None, known_people: Sequence[str] = ()) -> str:
+    """Return instructions for the active profile with memory context and the names of enrolled people."""
     selected_profile = config.REACHY_MINI_CUSTOM_PROFILE
     profile_name = selected_profile or DEFAULT_PROFILE_NAME
     try:
@@ -56,6 +65,8 @@ def get_session_instructions(instance_path: str | Path | None = None) -> str:
         raise RuntimeError("Default profile has no usable instructions")
 
     instructions = f"{instructions}\n\n{_language_rule()}"
+    if known_people:
+        instructions = f"{instructions}\n\n{_known_people_rule(known_people)}"
     memory_prompt = format_memory_for_prompt(instance_path)
     if memory_prompt:
         return f"{memory_prompt}\n\n{instructions}"

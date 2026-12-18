@@ -1,5 +1,6 @@
 import time
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -142,7 +143,7 @@ def _fake_allocator(
 @pytest.mark.asyncio
 async def test_partial_transcription_uses_latest_snapshot(monkeypatch: Any) -> None:
     """Partial transcription snapshots should replace older snapshots for the same item."""
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "test")
     monkeypatch.setattr(hf_mod, "get_session_voice", lambda default=HF_DEFAULT_VOICE: "Aiden")
     monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
 
@@ -187,7 +188,7 @@ async def test_emit_skips_idle_signal_while_response_active(monkeypatch: Any) ->
 @pytest.mark.asyncio
 async def test_parallel_tool_calls_trigger_single_response(monkeypatch: Any) -> None:
     """Parallel tool calls in one turn should yield one response, not one per completed tool."""
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "test")
     monkeypatch.setattr(hf_mod, "get_session_voice", lambda default=HF_DEFAULT_VOICE: "Aiden")
     monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
 
@@ -249,7 +250,7 @@ def test_handler_normalizes_hf_voice_case(monkeypatch: Any) -> None:
 @pytest.mark.asyncio
 async def test_run_realtime_session_uses_default_voice_for_lb_allocated_sessions(monkeypatch: Any) -> None:
     """Use the backend default speaker when no profile voice is selected for the hf LB."""
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "test")
     monkeypatch.setattr(hf_mod, "get_session_voice", lambda default=HF_DEFAULT_VOICE: default)
     monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
     monkeypatch.setattr(config, "HF_REALTIME_SESSION_URL", "https://lb.example.test/session")
@@ -281,7 +282,7 @@ def test_huggingface_session_uses_configured_transcription_language(monkeypatch:
 @pytest.mark.asyncio
 async def test_run_realtime_session_passes_allocated_session_query(monkeypatch: Any) -> None:
     """Hugging Face sessions must forward the allocated session token to the websocket connect call."""
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "test")
     monkeypatch.setattr(hf_mod, "get_session_voice", lambda default=HF_DEFAULT_VOICE: default)
     monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
 
@@ -426,7 +427,7 @@ async def test_build_realtime_client_deployed_resolves_hf_token(
 @pytest.mark.asyncio
 async def test_apply_personality_uses_selected_voice_for_lb_allocated_sessions(monkeypatch: Any) -> None:
     """Live personality updates should honor the selected Qwen CustomVoice speaker."""
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "new instructions")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "new instructions")
     monkeypatch.setattr(hf_mod, "get_session_voice", lambda default=HF_DEFAULT_VOICE: "Serena")
     monkeypatch.setattr(config, "HF_REALTIME_SESSION_URL", "https://lb.example.test/session")
 
@@ -465,7 +466,7 @@ async def test_apply_personality_restores_profile_when_tools_fail(monkeypatch: A
 
     monkeypatch.setattr(config, "REACHY_MINI_CUSTOM_PROFILE", "default")
     monkeypatch.setattr(hf_mod, "set_custom_profile", select_profile)
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "new instructions")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "new instructions")
     monkeypatch.setattr(hf_mod.core_tools, "initialize_tools", fail_tool_reload)
     handler = HuggingFaceRealtimeHandler(ToolDependencies(reachy_mini=MagicMock(), movement_manager=MagicMock()))
 
@@ -528,7 +529,7 @@ async def test_background_talk_is_dropped_instead_of_answered(
 ) -> None:
     """Speech meant for the robot gets a reply; anything else is removed from the conversation."""
     monkeypatch.setattr(config, "HF_REALTIME_CONNECTION_MODE", "deployed")
-    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda *_: "test")
     monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
     event = _FakeEvent(
         "conversation.item.input_audio_transcription.completed", transcript=transcript, item_id="item-1"
@@ -567,3 +568,21 @@ async def test_first_greeting_waits_briefly_for_a_name(monkeypatch: Any, seen: b
     await asyncio.wait_for(greeting, 2.0)
 
     handler._send_startup_greeting_prompt.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_changed_memories_reach_the_live_session(monkeypatch: Any) -> None:
+    """The model hears at once who is enrolled now, without a new session."""
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _path, names: f"You know {names}")
+    identity = MagicMock()
+    identity.store.list_people.return_value = [SimpleNamespace(id="p1", name="Dave")]
+    handler = HuggingFaceRealtimeHandler(
+        ToolDependencies(reachy_mini=MagicMock(), movement_manager=MagicMock(), identity=identity)
+    )
+    await handler.refresh_instructions()  # nothing to do without a session
+    handler.connection = MagicMock()
+    handler.connection.session.update = AsyncMock()
+
+    await handler.refresh_instructions()
+
+    assert handler.connection.session.update.await_args.kwargs["session"]["instructions"] == "You know ['Dave']"

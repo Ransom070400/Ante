@@ -161,6 +161,11 @@ class ConversationHandler(AsyncStreamHandler, ABC):
         ...
 
     @abstractmethod
+    async def refresh_instructions(self) -> None:
+        """Give the model its instructions again after a change to who or what is remembered."""
+        ...
+
+    @abstractmethod
     async def note_presence(self, text: str) -> None:
         """Silently tell the model who is in front of the robot, now and in later sessions."""
         ...
