@@ -15,6 +15,10 @@ default_tools = [
   "enroll_person",
   "remember_about_person",
   "forget_person",
+  "set_reminder",
+  "list_reminders",
+  "cancel_reminder",
+  "leave_message",
   "head_tracking",
 ]
 +++

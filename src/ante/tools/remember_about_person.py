@@ -26,7 +26,8 @@ class RememberAboutPerson(Tool):
             "name": {"type": "string", "description": "Name of the enrolled person the fact is about."},
             "fact": {
                 "type": "string",
-                "description": 'A short third-person statement, such as "Is learning the cello". One fact per call.',
+                "description": 'A short third-person statement, such as "Is learning the cello". One fact per call. Write their own '
+                'birthday exactly like "Birthday: 12 May", in English, so that you can wish them a happy birthday.',
             },
             "expires_in_days": {
                 "type": "integer",
