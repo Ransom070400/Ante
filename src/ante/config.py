@@ -128,11 +128,22 @@ def _env_flag(name: str, default: bool = False) -> bool:
 
 
 GREET_PEOPLE_ENV = "ANTE_GREET_PEOPLE"
+ONLY_WHEN_ADDRESSED_ENV = "ANTE_ONLY_WHEN_ADDRESSED"
 
 
 def greet_people_enabled() -> bool:
-    """Return whether Ante should greet enrolled people when they arrive (off by default)."""
-    return _env_flag(GREET_PEOPLE_ENV)
+    """Return whether Ante should look out for enrolled people and greet them when they arrive."""
+    return _env_flag(GREET_PEOPLE_ENV, default=True)
+
+
+def answer_only_when_addressed() -> bool:
+    """Return whether background talk should go unanswered.
+
+    The local 0G backend always answers; its push-to-talk does the same job.
+    """
+    return config.HF_REALTIME_CONNECTION_MODE == HF_DEPLOYED_CONNECTION_MODE and _env_flag(
+        ONLY_WHEN_ADDRESSED_ENV, default=True
+    )
 
 
 APP_TIMEOUT_MINUTES_ENV = "REACHY_MINI_APP_TIMEOUT_MINUTES"

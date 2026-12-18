@@ -11,7 +11,7 @@ import ante.main as main_mod
 
 def test_inactivity_timeout_thread_goes_to_sleep() -> None:
     """The watchdog should use the shared sleep shutdown path once activity is too old."""
-    stream_manager = SimpleNamespace(seconds_since_activity=lambda: 10.0, close=MagicMock())
+    stream_manager = SimpleNamespace(seconds_since_addressed=lambda: 10.0, close=MagicMock())
     go_to_sleep = MagicMock(return_value={"status": "sleeping"})
 
     thread = main_mod._start_inactivity_timeout_thread(
@@ -30,7 +30,7 @@ def test_inactivity_timeout_thread_goes_to_sleep() -> None:
 
 def test_inactivity_timeout_thread_closes_stream_manager_without_sleep_callback() -> None:
     """The watchdog should still close the stream when no sleep callback is available."""
-    stream_manager = SimpleNamespace(seconds_since_activity=lambda: 10.0, close=MagicMock())
+    stream_manager = SimpleNamespace(seconds_since_addressed=lambda: 10.0, close=MagicMock())
 
     thread = main_mod._start_inactivity_timeout_thread(
         timeout_minutes=0.0001,

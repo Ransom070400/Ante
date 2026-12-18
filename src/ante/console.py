@@ -222,6 +222,10 @@ class LocalStream:
         """Seconds since the live handler last saw conversation activity."""
         return time.monotonic() - self.handler.last_activity_time
 
+    def seconds_since_addressed(self) -> float:
+        """Seconds since someone last spoke to the robot or it last spoke; background talk does not count."""
+        return time.monotonic() - self.handler.last_addressed_time
+
     def say_when_quiet(self, text: str) -> bool:
         """Have the model voice ``text`` from any thread, unless a conversation is under way.
 

@@ -34,7 +34,9 @@ from ante.config import (
     set_custom_profile,
     get_available_voices,
     get_hf_direct_ws_url,
+    greet_people_enabled,
     parse_hf_realtime_url,
+    answer_only_when_addressed,
     get_hf_connection_selection,
 )
 from ante.prompts import (
@@ -42,6 +44,7 @@ from ante.prompts import (
     get_session_instructions,
     get_session_greeting_prompt,
 )
+from ante.attention import Attention
 from ante.streaming import AdditionalOutputs, audio_to_int16
 from ante.tools.core_tools import (
     ToolSpec,
@@ -64,6 +67,7 @@ logger = logging.getLogger(__name__)
 
 _RESPONSE_DONE_TIMEOUT: Final[float] = 30.0
 _RESPONSE_REJECTION_RETRY_DELAY: Final[float] = 0.5
+_GREETING_WAIT_S: Final[float] = 5.0
 
 
 class InputTranscriptChunksByItem(BaseModel):
@@ -162,6 +166,8 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
         self._turn_first_audio_at: float | None = None
         self._startup_greeting_sent = False
         self._presence_note: str | None = None
+        self._presence_noted = asyncio.Event()
+        self._attention = Attention(lambda: deps.identity is not None and deps.identity.facing() is not None)
         self._in_flight_tool_calls: set[str] = set()
         self._tool_batch_needs_response = False
 
@@ -234,7 +240,11 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                         model="gpt-4o-transcribe",
                         language=config.REALTIME_TRANSCRIPTION_LANGUAGE,
                     ),
-                    turn_detection=ServerVad(type="server_vad", interrupt_response=True),
+                    turn_detection=ServerVad(
+                        type="server_vad",
+                        interrupt_response=True,
+                        create_response=not answer_only_when_addressed(),
+                    ),
                 ),
                 output=RealtimeAudioConfigOutputParam(
                     format=_native_rate_audio_pcm(),  # type: ignore[typeddict-item]
@@ -455,6 +465,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
     async def note_presence(self, text: str) -> None:
         """Add ``text`` to the conversation without asking for a reply, and repeat it in every later session."""
         self._presence_note = text
+        self._presence_noted.set()
         await self._send_presence_note()
 
     async def _send_presence_note(self) -> None:
@@ -467,6 +478,16 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                 "content": [{"type": "input_text", "text": self._presence_note}],
             },
         )
+
+    async def _send_startup_greeting_once_someone_is_seen(self) -> None:
+        """Give recognition a moment, so that the first greeting can include a name."""
+        self._mark_activity("looking_for_someone_to_greet")
+        try:
+            await asyncio.wait_for(self._presence_noted.wait(), _GREETING_WAIT_S)
+        except asyncio.TimeoutError:
+            logger.debug("Nobody recognised yet; greeting without a name")
+        if self._turn_user_done_at is None:
+            await self._send_startup_greeting_prompt()
 
     async def _send_startup_greeting_prompt(self) -> None:
         """Prompt the model to open the conversation once the session is ready."""
@@ -748,6 +769,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                 pass
 
             response_sender_task: asyncio.Task[None] | None = None
+            greeting_task: asyncio.Task[None] | None = None
             try:
                 # Start the background tool manager
                 self.tool_manager.start_up(tool_callbacks=[self._handle_tool_result])
@@ -755,12 +777,19 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                 # Start the response sender worker
                 response_sender_task = asyncio.create_task(self._response_sender_loop(), name="response-sender")
                 await self._send_presence_note()
-                await self._send_startup_greeting_prompt()
+                identity = self.deps.identity if greet_people_enabled() and not self._startup_greeting_sent else None
+                if identity is not None and identity.store.list_people():
+                    greeting_task = asyncio.create_task(
+                        self._send_startup_greeting_once_someone_is_seen(), name="startup-greeting"
+                    )
+                else:
+                    await self._send_startup_greeting_prompt()
 
                 async for event in self.connection:
                     logger.debug("Realtime event: %s", event.type)
                     if event.type == "input_audio_buffer.speech_started":
                         self._mark_activity("user_speech_started")
+                        self._attention.speech_started()
                         self._turn_user_done_at = None
                         self._turn_response_created_at = None
                         self._turn_first_audio_at = None
@@ -786,6 +815,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
 
                     if event.type == "response.created":
                         self._mark_activity("response_created")
+                        self.last_addressed_time = time.monotonic()
                         self.deps.movement_manager.set_speaking(True)
                         self._response_done_event.clear()
                         self._response_started_or_rejected_event.set()
@@ -837,6 +867,14 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                             logger.debug("Ignoring empty user transcript")
                             continue
 
+                        if answer_only_when_addressed():
+                            if not self._attention.is_addressed(transcript):
+                                logger.info("Ignored speech that was not meant for the robot")
+                                # Otherwise the model would answer it along with the next question.
+                                await self.connection.conversation.item.delete(item_id=event.item_id)
+                                continue
+                            await self._safe_response_create()
+
                         self._turn_user_done_at = time.perf_counter()
                         self._turn_response_created_at = None
                         self._turn_first_audio_at = None
@@ -860,6 +898,7 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                         decoded_pcm_bytes = base64.b64decode(event.delta)
                         decoded_pcm = np.frombuffer(decoded_pcm_bytes, dtype=np.int16).reshape(1, -1)
                         self._mark_activity("assistant_audio_delta")
+                        self._attention.spoke(decoded_pcm.shape[1] / self.SAMPLE_RATE)
                         if self._turn_user_done_at is not None and self._turn_first_audio_at is None:
                             self._turn_first_audio_at = time.perf_counter()
                             delta_ms = (self._turn_first_audio_at - self._turn_user_done_at) * 1000
@@ -950,6 +989,9 @@ class HuggingFaceRealtimeHandler(ConversationHandler):
                                 AdditionalOutputs({"role": "assistant", "content": f"[error] {msg}"})
                             )
             finally:
+                if greeting_task is not None:
+                    greeting_task.cancel()
+
                 # Stop the response sender worker.
                 if response_sender_task is not None:
                     response_sender_task.cancel()

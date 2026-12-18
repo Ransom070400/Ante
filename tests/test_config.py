@@ -22,9 +22,9 @@ def test_resolve_app_timeout_minutes(monkeypatch, raw_value, expected) -> None:
     assert config.resolve_app_timeout_minutes() == expected
 
 
-@pytest.mark.parametrize("raw_value, expected", [(None, False), ("true", True), ("off", False)])
-def test_greet_people_is_off_unless_enabled(monkeypatch, raw_value, expected) -> None:
-    """Greeting people needs an explicit opt-in."""
+@pytest.mark.parametrize("raw_value, expected", [(None, True), ("true", True), ("off", False)])
+def test_greet_people_is_on_unless_disabled(monkeypatch, raw_value, expected) -> None:
+    """Only people who agreed to be enrolled can be recognised, so greeting them is the default."""
     if raw_value is None:
         monkeypatch.delenv(config.GREET_PEOPLE_ENV, raising=False)
     else:

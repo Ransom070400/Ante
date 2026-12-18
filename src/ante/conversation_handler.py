@@ -32,6 +32,7 @@ class ConversationHandler(AsyncStreamHandler, ABC):
     tool_manager: BackgroundToolManager
     output_queue: asyncio.Queue[QueueItem]
     last_activity_time: float
+    last_addressed_time: float
     last_idle_behavior_time: float
     _activity_observer: Callable[[str], None] | None = None
     _transcript_observer: Callable[[str, str, bool], None] | None = None
@@ -41,6 +42,7 @@ class ConversationHandler(AsyncStreamHandler, ABC):
         super().__init__()
         self.last_activity_time = time.monotonic()
         self.last_idle_behavior_time = self.last_activity_time
+        self.last_addressed_time = self.last_activity_time
 
     def set_activity_observer(self, observer: Callable[[str], None] | None) -> None:
         """Attach or detach an activity observer. Pass None to clear."""

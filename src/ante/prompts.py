@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_GREETING_PROMPT = (
     "Start the conversation now with a brief, spontaneous greeting in character. "
-    "Keep it to one sentence, invite the user in naturally, and vary the wording each time."
+    "Keep it to one sentence, invite the user in naturally, and vary the wording each time. Do not call a tool."
 )
 
 

@@ -41,7 +41,7 @@ def _start_inactivity_timeout_thread(
     def poll_inactivity_timeout() -> None:
         logger.info("App inactivity timeout enabled: %.1f minutes.", timeout_minutes)
         while app_stop_event is None or not app_stop_event.is_set():
-            elapsed = stream_manager.seconds_since_activity()
+            elapsed = stream_manager.seconds_since_addressed()
             if elapsed >= timeout_seconds:
                 logger.info("No activity for %.1f minutes; going to sleep.", elapsed / 60.0)
                 try:

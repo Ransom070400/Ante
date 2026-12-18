@@ -517,3 +517,53 @@ async def test_presence_note_is_silent_and_outlives_the_session() -> None:
         assert item["content"][0]["text"] == "Alice is here"
 
     assert handler._pending_responses.empty()
+
+
+@pytest.mark.parametrize(
+    ("transcript", "answered"), [("Hey Richie, what time is it?", True), ("Pass me the salt.", False)]
+)
+@pytest.mark.asyncio
+async def test_background_talk_is_dropped_instead_of_answered(
+    monkeypatch: Any, transcript: str, answered: bool
+) -> None:
+    """Speech meant for the robot gets a reply; anything else is removed from the conversation."""
+    monkeypatch.setattr(config, "HF_REALTIME_CONNECTION_MODE", "deployed")
+    monkeypatch.setattr(hf_mod, "get_session_instructions", lambda _instance_path=None: "test")
+    monkeypatch.setattr(hf_mod, "get_tool_specs", lambda: [])
+    event = _FakeEvent(
+        "conversation.item.input_audio_transcription.completed", transcript=transcript, item_id="item-1"
+    )
+    captured_update: dict[str, Any] = {}
+    handler = HuggingFaceRealtimeHandler(ToolDependencies(reachy_mini=MagicMock(), movement_manager=MagicMock()))
+    handler.client = _make_fake_realtime_client(events=(event,), captured_update=captured_update)
+    handler._startup_greeting_sent = True
+    handler._safe_response_create = AsyncMock()
+    deleted = AsyncMock()
+    monkeypatch.setattr(
+        handler.client.realtime.connect().conversation.item.__class__, "delete", deleted, raising=False
+    )
+
+    await handler._run_realtime_session()
+
+    assert captured_update["session"]["audio"]["input"]["turn_detection"]["create_response"] is False
+    assert handler._safe_response_create.await_count == int(answered)
+    assert deleted.await_count == int(not answered)
+    assert handler.output_queue.empty() is not answered
+
+
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.asyncio
+async def test_first_greeting_waits_briefly_for_a_name(monkeypatch: Any, seen: bool) -> None:
+    """The greeting goes out as soon as someone is recognised, or without a name after the wait."""
+    monkeypatch.setattr(hf_mod, "_GREETING_WAIT_S", 60.0 if seen else 0.01)
+    handler = HuggingFaceRealtimeHandler(ToolDependencies(reachy_mini=MagicMock(), movement_manager=MagicMock()))
+    handler._send_startup_greeting_prompt = AsyncMock()
+
+    greeting = asyncio.create_task(handler._send_startup_greeting_once_someone_is_seen())
+    await asyncio.sleep(0)
+    handler._send_startup_greeting_prompt.assert_not_awaited()
+    if seen:
+        await handler.note_presence("Alice is here")
+    await asyncio.wait_for(greeting, 2.0)
+
+    handler._send_startup_greeting_prompt.assert_awaited_once_with()
