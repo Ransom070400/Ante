@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import numpy as np
+import pytest
 
 from reachy_mini.reachy_mini import SLEEP_HEAD_POSE
 from ante import app_lifecycle
@@ -33,19 +34,46 @@ def test_request_stop_current_app_posts_to_daemon(monkeypatch) -> None:
     assert app_lifecycle.request_stop_current_app(robot, MagicMock())
 
 
-def test_wake_up_if_sleeping_enables_motors_before_wake_up() -> None:
+def test_wake_up_if_sleeping_enables_motors_before_wake_up(monkeypatch: pytest.MonkeyPatch) -> None:
     """Startup should enable sleeping motors before playing the wake-up movement."""
     robot = MagicMock()
     robot.get_current_head_pose.return_value = SLEEP_HEAD_POSE.copy()
+    monkeypatch.setattr(app_lifecycle, "_wait_until_hands_off", lambda robot: None)
 
     assert app_lifecycle.wake_up_if_sleeping(robot, MagicMock())
 
-    robot.get_current_joint_positions.assert_not_called()
     assert robot.method_calls == [
         call.get_current_head_pose(),
         call.enable_motors(),
         call.wake_up(),
     ]
+
+
+@pytest.mark.parametrize("held_by", ["joints", "gyroscope"])
+def test_wake_up_waits_until_hands_are_off(monkeypatch: pytest.MonkeyPatch, held_by: str) -> None:
+    """A hand still moving or rubbing the head delays the movement until it has been still for a second."""
+    clock = [0.0]
+    monkeypatch.setattr(
+        app_lifecycle,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds)),
+    )
+
+    class HeldRobot:
+        """A sleeping robot someone touches for the first three seconds."""
+
+        def get_current_joint_positions(self) -> tuple[list[float], list[float]]:
+            """Return joints that move only while held."""
+            return [clock[0] if held_by == "joints" and clock[0] < 3 else 3.0] * 7, [0.0, 0.0]
+
+        @property
+        def imu(self) -> dict[str, list[float]]:
+            """Return a gyroscope reading that shakes only while rubbed."""
+            return {"gyroscope": [0.1 if held_by == "gyroscope" and clock[0] < 3 else 0.01, 0.0, 0.0]}
+
+    app_lifecycle._wait_until_hands_off(HeldRobot())
+
+    assert 3.9 < clock[0] < 4.3
 
 
 def test_wake_up_if_sleeping_skips_non_sleep_head_pose() -> None:

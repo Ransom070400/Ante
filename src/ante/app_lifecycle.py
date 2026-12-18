@@ -1,5 +1,7 @@
 """Helpers for app startup and shutdown lifecycle behavior."""
 
+import math
+import time
 import asyncio
 import logging
 import urllib.error
@@ -22,6 +24,11 @@ _STOP_CURRENT_APP_PATH = "/api/apps/stop-current-app"
 _STOP_CURRENT_APP_TIMEOUT_S = 2.0
 _SLEEP_HEAD_TRANSLATION_TOLERANCE_M = 0.05
 _SLEEP_HEAD_ROTATION_TOLERANCE_RAD = 0.35
+_HANDS_OFF_S = 1.0
+_HANDS_OFF_TIMEOUT_S = 10.0
+_HANDS_OFF_POLL_S = 0.05
+_HELD_JOINT_RAD = 0.005  # encoder noise is below 0.002
+_HELD_GYRO_RAD_S = 0.06  # sensor noise is below 0.04; a gentle rub peaks above 0.08
 
 
 def initialize_tools_with_default_fallback(
@@ -103,6 +110,24 @@ def _is_sleep_head_pose(head_pose: npt.ArrayLike) -> bool:
     )
 
 
+def _wait_until_hands_off(robot: ReachyMini) -> None:
+    """Wait until nobody has moved the robot for a moment: a motor blocked by a hand shuts itself off."""
+    deadline = time.monotonic() + _HANDS_OFF_TIMEOUT_S
+    still_since = time.monotonic()
+    head, antennas = robot.get_current_joint_positions()
+    resting = [*head, *antennas]
+    while time.monotonic() < deadline and time.monotonic() - still_since < _HANDS_OFF_S:
+        time.sleep(_HANDS_OFF_POLL_S)
+        head, antennas = robot.get_current_joint_positions()
+        joints = [*head, *antennas]
+        imu = robot.imu
+        moved = any(abs(now - before) > _HELD_JOINT_RAD for now, before in zip(joints, resting))
+        shaken = imu is not None and math.hypot(*imu["gyroscope"]) > _HELD_GYRO_RAD_S
+        if moved or shaken:
+            still_since = time.monotonic()
+            resting = joints
+
+
 def wake_up_if_sleeping(robot: ReachyMini, logger: logging.Logger) -> bool:
     """Run the SDK wake-up movement when Reachy starts from the sleep pose."""
     try:
@@ -116,6 +141,7 @@ def wake_up_if_sleeping(robot: ReachyMini, logger: logging.Logger) -> bool:
 
     logger.info("Robot is in sleep pose; running wake-up movement.")
     try:
+        _wait_until_hands_off(robot)
         robot.enable_motors()
         robot.wake_up()
     except Exception as e:
