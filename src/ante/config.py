@@ -136,7 +136,7 @@ def greet_people_enabled() -> bool:
 
 
 APP_TIMEOUT_MINUTES_ENV = "REACHY_MINI_APP_TIMEOUT_MINUTES"
-DEFAULT_APP_TIMEOUT_MINUTES = 1440.0
+DEFAULT_APP_TIMEOUT_MINUTES = 15.0
 
 
 def resolve_app_timeout_minutes() -> float | None:
