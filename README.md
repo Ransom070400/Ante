@@ -146,16 +146,15 @@ microphone, and it needs the camera (`--no-camera` disables it).
 
 ## Waking it by rubbing its head
 
-On the Wireless robot, choose Ante as the startup app so that pushing an antenna wakes the robot
-and starts it. To also wake it with a rub on the head, install the small watcher service:
+On the Wireless robot, one command makes Ante the startup app, so that pushing an antenna wakes the
+robot and starts it, and installs a small watcher that does the same when you rub its head:
 
 ```bash
-ssh pollen@reachy-mini.local mkdir -p head-rub-wake
-scp scripts/head_rub_wake/* pollen@reachy-mini.local:head-rub-wake/
-ssh pollen@reachy-mini.local 'sudo cp head-rub-wake/head-rub-wake.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now head-rub-wake'
+scripts/head_rub_wake/install.sh            # or install.sh <robot-address>
 ```
 
-Remove it with `sudo systemctl disable --now head-rub-wake`.
+Ante waits for your hand to move away before it lifts its head, because a blocked motor shuts itself
+off until the robot is restarted. Remove the watcher with `sudo systemctl disable --now head-rub-wake`.
 
 ## Running
 
