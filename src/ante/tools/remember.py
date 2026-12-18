@@ -14,10 +14,11 @@ class Remember(Tool):
     name = "remember"
     description = (
         "Save ONE short fact about the user to long-term memory so it is available in future sessions. "
-        "Use this for stable user information they explicitly shared: name, preferences, hobbies, recurring projects, "
+        "Use this for stable user information they explicitly shared: preferences, hobbies, recurring projects, "
         "important people, or plans. Keep each fact atomic and under one sentence. Do not save sensitive data "
         "(passwords, addresses, payment info, health diagnoses) or fleeting details. Use this silently in the "
-        'background; acknowledge naturally without saying "I will remember that".'
+        'background; acknowledge naturally without saying "I will remember that". Never save the user\'s own name: '
+        "these facts apply to everyone you meet. When someone tells you their name, call who_is_here instead."
     )
     parameters_schema = {
         "type": "object",

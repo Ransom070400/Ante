@@ -16,8 +16,8 @@ class WhoIsHere(Tool):
 
     name = "who_is_here"
     description = (
-        "Look through the camera and recognise who is in front of the robot by their face. Returns their name within "
-        "a second or two. A returned name is certain: say it warmly and with confidence, never express doubt and never "
+        "Always call this before saying that you do not know someone or their name. Look through the camera and "
+        "recognise who is in front of the robot by their face. Returns their name within a second or two. A returned name is certain: say it warmly and with confidence, never express doubt and never "
         "ask them to turn their head. Use this when the user asks who someone is, whether you know or remember them, "
         "or whether their face is saved. Look again each time you are asked; someone else may be there now. With "
         "several people in view it returns all their names, nearest first. Returns recognized false when nobody "
