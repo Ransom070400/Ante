@@ -1,4 +1,4 @@
-"""Wake a sleeping Reachy Mini and start its startup app when someone rubs its head.
+"""Wake a sleeping Reachy Mini and start its startup app when someone rubs its head or a reminder is due.
 
 A gentle rub shows up as a shake lasting a second or two on the motion sensor in the head. A firm one
 also turns the head, which the motors report even while they are off. Runs as its own service because no app is running while the robot sleeps.
@@ -11,7 +11,9 @@ import asyncio
 import logging
 import urllib.error
 import urllib.request
+from pathlib import Path
 from collections import deque
+from importlib.util import find_spec
 from collections.abc import Sequence
 
 import websockets
@@ -28,6 +30,8 @@ SHAKING_FRACTION = 0.6  # a knock is one jolt, a rub keeps going
 WINDOW_S = 2.0
 SETTLE_S = 3.0  # the head sinks for a moment after the motors switch off
 RETRY_S = 5.0
+REMINDER_POLL_S = 15.0
+ERRANDS_FILENAME = "errands.v1.json"  # written by ante/errands.py
 
 
 class HeadRubDetector:
@@ -80,12 +84,40 @@ def start_startup_app() -> None:
     startup = _request("/api/apps/startup-app")
     name = startup.get("startup_app") if isinstance(startup, dict) else None
     if not name:
-        logger.info("Head rub ignored: no startup app is set")
+        logger.info("Not waking: no startup app is set")
     elif _request("/api/apps/current-app-status") is not None:
-        logger.info("Head rub ignored: an app is already running")
+        logger.info("Not waking: an app is already running")
     else:
-        logger.info("Head rub: starting %s", name)
+        logger.info("Starting %s", name)
         _request(f"/api/apps/start-app/{name}/no-evict", "POST")
+
+
+def due_reminders(errands_file: Path, now: float) -> set[str]:
+    """Return the ids of the reminders in Ante's file that are due."""
+    try:
+        errands = json.loads(errands_file.read_text(encoding="utf-8"))
+        return {errand["id"] for errand in errands if errand["due_at"] is not None and errand["due_at"] <= now}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Could not read the reminders: %s", exc)
+        return set()
+
+
+async def watch_reminders() -> None:
+    """Start the app for each due reminder, once: it may be unable to speak, and must not wake all night."""
+    tried: set[str] = set()
+    while True:
+        ante = find_spec("ante")
+        for folder in (ante.submodule_search_locations or []) if ante else []:
+            due = due_reminders(Path(folder) / ERRANDS_FILENAME, time.time()) - tried
+            if due:
+                try:
+                    await asyncio.to_thread(start_startup_app)
+                    tried |= due
+                except (urllib.error.URLError, TimeoutError) as exc:
+                    logger.warning("Could not start the app: %s", exc)
+        await asyncio.sleep(REMINDER_POLL_S)
 
 
 async def watch() -> None:
@@ -106,12 +138,15 @@ async def watch() -> None:
 
 async def main() -> None:
     """Keep watching across daemon restarts."""
+    reminders = asyncio.create_task(watch_reminders())  # kept in a variable so it is not garbage collected
     while True:
         try:
             await watch()
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
             logger.info("Robot state unavailable (%s); retrying", type(exc).__name__)
         await asyncio.sleep(RETRY_S)
+        if reminders.done():
+            reminders.result()
 
 
 if __name__ == "__main__":

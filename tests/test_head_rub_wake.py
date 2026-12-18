@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from ante.errands import ErrandStore
+
 
 _SCRIPT = Path(__file__).parents[1] / "scripts" / "head_rub_wake" / "head_rub_wake.py"
 _spec = importlib.util.spec_from_file_location("head_rub_wake", _SCRIPT)
@@ -47,3 +49,16 @@ def test_a_gentle_rub_is_a_shake_that_keeps_going(shake_rad_s: float, shaking_s:
         speed = shake_rad_s * (-1) ** i if 5.0 <= now < 5.0 + shaking_s else 0.0
         found += detector.update(now, [0.0, 0.5], [speed, 0.0, 0.0], True)
     assert found == rubs
+
+
+def test_only_due_reminders_wake_the_robot(tmp_path: Path) -> None:
+    """Messages have no time, and a damaged or missing file must not stop the watcher."""
+    path = tmp_path / "errands.v1.json"
+    assert head_rub_wake.due_reminders(path, 100.0) == set()
+    errands = ErrandStore(path)
+    due = errands.add("Stretch", due_at=99.0)
+    errands.add("Later", due_at=101.0)
+    errands.add("A message", person_id="p1")
+    assert head_rub_wake.due_reminders(path, 100.0) == {due.id}
+    path.write_text("{")
+    assert head_rub_wake.due_reminders(path, 100.0) == set()
