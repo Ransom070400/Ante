@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 
-from ante.config import config, get_default_voice
+from ante.config import config, get_default_voice, get_language_name
 from ante.memory import format_memory_for_prompt
 from ante.profile_store import (
     DEFAULT_PROFILE_NAME,
@@ -20,6 +20,15 @@ DEFAULT_GREETING_PROMPT = (
     "Start the conversation now with a brief, spontaneous greeting in character. "
     "Keep it to one sentence, invite the user in naturally, and vary the wording each time. Do not call a tool."
 )
+
+
+def _language_rule() -> str:
+    language = get_language_name()
+    return (
+        f"## LANGUAGE\nSpeak {language} by default, whatever is said about languages above, and switch only if "
+        f"explicitly told. Speech that reaches you in another language is usually misheard {language}, so still "
+        f"answer in {language}."
+    )
 
 
 def _active_profile() -> ProfileDefinition:
@@ -46,6 +55,7 @@ def get_session_instructions(instance_path: str | Path | None = None) -> str:
     if not instructions:
         raise RuntimeError("Default profile has no usable instructions")
 
+    instructions = f"{instructions}\n\n{_language_rule()}"
     memory_prompt = format_memory_for_prompt(instance_path)
     if memory_prompt:
         return f"{memory_prompt}\n\n{instructions}"

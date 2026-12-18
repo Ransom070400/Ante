@@ -157,6 +157,13 @@ conversation, although the speech service still has to hear it to tell. Set
 
 After 15 minutes without a conversation it goes to sleep, which turns the camera and microphone off.
 
+## Choosing its language
+
+Open Ante's settings page and pick a language under **Language**: English, French, German, Italian,
+Portuguese or Spanish. Ante then listens for that language and answers in it, with every personality,
+until you ask it to switch. The choice is remembered. On 0G, restart Ante to apply it, and set
+`ANTE_PIPER_VOICE` to a voice for that language.
+
 ## Waking it by rubbing its head
 
 On the Wireless robot, one command makes Ante the startup app, so that pushing an antenna wakes the

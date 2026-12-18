@@ -20,14 +20,17 @@ from reachy_mini.io.jsonrpc import JsonRpcError
 from reachy_mini.apps.jsonrpc_server import JsonRpcServer
 from reachy_mini.media.media_manager import MediaBackend
 from ante.config import (
+    LANGUAGES,
     HF_BACKEND,
     LOCKED_PROFILE,
     HF_REALTIME_WS_URL_ENV,
     HF_LOCAL_CONNECTION_MODE,
     HF_DEPLOYED_CONNECTION_MODE,
     HF_REALTIME_CONNECTION_MODE_ENV,
+    REALTIME_TRANSCRIPTION_LANGUAGE_ENV,
     config,
     get_default_voice,
+    get_language_name,
     get_hf_session_url,
     set_custom_profile,
     get_available_voices,
@@ -667,6 +670,23 @@ class LocalStream:
             else:
                 message = "Connection saved. Restart Reachy Mini Conversation from the desktop app to apply it."
             return {"ok": True, "message": message, **_status_payload()}
+
+        @rpc.method("language.get")  # type: ignore[untyped-decorator]
+        def _rpc_language(_params: dict[str, object]) -> dict[str, object]:
+            current = config.REALTIME_TRANSCRIPTION_LANGUAGE
+            return {"current": current, "languages": {current: get_language_name(), **LANGUAGES}}
+
+        @rpc.method("language.set")  # type: ignore[untyped-decorator]
+        def _rpc_set_language(params: dict[str, object]) -> dict[str, object]:
+            language = str(params.get("language", ""))
+            if language not in LANGUAGES:
+                raise JsonRpcError("unknown language", reason="invalid_language", code=-32602)
+            self._persist_env_values({REALTIME_TRANSCRIPTION_LANGUAGE_ENV: language})
+            # The 0G speech server is given its language when it starts, so reconnecting to it is not enough.
+            if get_hf_connection_selection().mode == HF_LOCAL_CONNECTION_MODE or not self._can_rebuild_handler():
+                return {"message": f"{LANGUAGES[language]} saved. Restart Ante to use it."}
+            self._mark_restart_requested("language_changed")
+            return {"message": f"{LANGUAGES[language]} saved. Reachy is switching over now."}
 
         rpc.mount(settings_app)
         self._rpc = rpc

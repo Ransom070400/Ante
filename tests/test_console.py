@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 import ante.console as console_mod
 from ante.config import HF_AVAILABLE_VOICES, config
 from ante.console import LocalStream
+from ante.prompts import get_session_instructions
 from ante.startup_settings import (
     StartupSettings,
     load_startup_settings_into_runtime,
@@ -852,3 +853,29 @@ def test_rpc_settings_methods() -> None:
     assert isinstance(r2["result"], list)
     assert "spaces" in r3["result"]
     assert "enabled_tools" in r4["result"]
+
+
+@pytest.mark.parametrize(("mode", "reconnects"), [("deployed", True), ("local", False)])
+def test_language_choice_is_saved_and_spoken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, reconnects: bool
+) -> None:
+    """Choosing a language saves it, changes the instructions, and reconnects where that is enough."""
+    monkeypatch.setenv("HF_REALTIME_CONNECTION_MODE", mode)
+    monkeypatch.setattr(config, "HF_REALTIME_CONNECTION_MODE", mode)
+    monkeypatch.setenv("REALTIME_TRANSCRIPTION_LANGUAGE", "en")
+    monkeypatch.setattr(config, "REALTIME_TRANSCRIPTION_LANGUAGE", "en")
+    app = FastAPI()
+    robot = SimpleNamespace(media=SimpleNamespace(audio=None, backend=None))
+    stream = LocalStream(
+        MagicMock(), robot, settings_app=app, instance_path=str(tmp_path), handler_factory=lambda _voice: MagicMock()
+    )
+    stream._init_settings_ui_if_needed()
+    assert "Speak English by default" in get_session_instructions()
+
+    assert _rpc_call(app, "language.set", {"language": "xx"})["error"]["data"]["reason"] == "invalid_language"
+    assert "French saved" in _rpc_call(app, "language.set", {"language": "fr"})["result"]["message"]
+
+    assert _rpc_call(app, "language.get", {})["result"]["current"] == "fr"
+    assert "REALTIME_TRANSCRIPTION_LANGUAGE=fr" in (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "Speak French by default" in get_session_instructions()
+    assert stream._restart_requested.is_set() is reconnects

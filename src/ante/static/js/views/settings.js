@@ -1,12 +1,14 @@
-/** Settings view: Hugging Face connection, voice, and runtime status. */
+/** Settings view: Hugging Face connection, language, voice, and runtime status. */
 
 import {
   applyVoice,
   describeError,
   getCurrentVoice,
+  getLanguage,
   getStatus,
   listVoices,
   saveBackendConfig,
+  setLanguage,
   untilReady,
 } from "../api.js";
 import { h } from "../ui.js";
@@ -32,6 +34,7 @@ export async function mountSettingsView({ outlet, signal }) {
         refreshVoices({ voiceSection, signal }),
       ]),
   });
+  const languageSection = buildLanguageSection();
   const voiceSection = buildVoiceSection();
   const statusSection = buildStatusSection();
 
@@ -42,15 +45,17 @@ export async function mountSettingsView({ outlet, signal }) {
       "header",
       { class: "view-header" },
       h("h1", { class: "view-title" }, "Settings"),
-      h("p", { class: "view-subtitle" }, "Connection, voice, and runtime state for Reachy Mini.")
+      h("p", { class: "view-subtitle" }, "Connection, language, voice, and runtime state for Reachy Mini.")
     ),
     connectionSection.element,
+    languageSection.element,
     voiceSection.element,
     statusSection.element
   );
   outlet.replaceChildren(view);
 
   await Promise.all([
+    refreshLanguage({ languageSection, signal }),
     refreshStatus({ statusSection, connectionSection, signal }),
     refreshVoices({ voiceSection, signal }),
   ]);
@@ -183,6 +188,78 @@ function buildConnectionSection({ onSaved } = {}) {
         hfPortInput.value = String(payload.hf_direct_port);
       }
       syncLocalFields();
+    },
+  };
+}
+
+function buildLanguageSection() {
+  const select = h(
+    "select",
+    { class: "settings-select", name: "language", disabled: "disabled" },
+    h("option", { value: "" }, "Loading languages…")
+  );
+  const status = h("p", { class: "settings-status", role: "status", "aria-live": "polite" });
+  const submitButton = h(
+    "button",
+    { type: "submit", class: "btn btn--primary", disabled: "disabled" },
+    "Save language"
+  );
+  const form = h(
+    "form",
+    { class: "settings-form" },
+    h(
+      "label",
+      { class: "settings-field" },
+      h("span", { class: "settings-label" }, "Reachy listens and speaks in"),
+      select
+    ),
+    h("p", { class: "settings-hint" }, "Saving starts a fresh conversation in the new language."),
+    h("div", { class: "settings-actions" }, submitButton),
+    status
+  );
+
+  const element = h(
+    "section",
+    { class: "settings-section" },
+    h("h2", { class: "settings-section-title" }, "Language"),
+    form
+  );
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
+    select.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    status.classList.remove("is-error");
+    status.textContent = "Saving…";
+    try {
+      const result = await setLanguage(select.value);
+      status.textContent = result.message;
+    } catch (error) {
+      status.textContent = `Failed to save: ${describeError(error)}`;
+      status.classList.add("is-error");
+    } finally {
+      submitButton.disabled = false;
+      select.disabled = false;
+      form.removeAttribute("aria-busy");
+    }
+  });
+
+  return {
+    element,
+    setOptions({ languages, current }) {
+      select.replaceChildren(
+        ...Object.entries(languages).map(([code, name]) => h("option", { value: code }, name))
+      );
+      select.value = current;
+      select.disabled = false;
+      submitButton.disabled = false;
+    },
+    renderUnavailable(error) {
+      select.replaceChildren(h("option", { value: "" }, "Languages unavailable"));
+      status.textContent = describeError(error);
+      status.classList.add("is-error");
     },
   };
 }
@@ -365,6 +442,15 @@ async function refreshStatus({ statusSection, connectionSection, signal }) {
   } catch (error) {
     if (signal.aborted) return;
     statusSection.renderUnavailable(error);
+  }
+}
+
+async function refreshLanguage({ languageSection, signal }) {
+  try {
+    const payload = await untilReady(getLanguage, signal);
+    if (!signal.aborted) languageSection.setOptions(payload);
+  } catch (error) {
+    if (!signal.aborted) languageSection.renderUnavailable(error);
   }
 }
 
